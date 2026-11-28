@@ -36,3 +36,10 @@ tr.durchgefallen td.ok { color: #8c1d18; }
 .klein { font-size: 0.85rem; color: #444; margin-top: 4px; }
 .meldung { font-size: 0.85rem; color: #333; margin: 4px 0 0; padding-left: 16px; }
 .abweichung { color: #8c1d18; font-weight: 700; }
+
+td.lesbar-ja { background: #e3f4e8; color: #14612c; font-weight: 700; }
+td.lesbar-teilweise { background: #fff6cc; color: #6b5400; }
+td.lesbar-nein { background: #fbe4e2; color: #8c1d18; font-weight: 700; }
+#rohtexte details { margin: 6px 0; }
+#rohtexte pre { white-space: pre-wrap; background: #f3f4f6; padding: 8px; font-size: 0.85rem; }
+button { font: inherit; padding: 8px 16px; }

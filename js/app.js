@@ -4,6 +4,7 @@
 import { ladeRegeln } from './regeln.js';
 import { pruefeRezept } from './pruefung.js';
 import { heuteLokal, isoDatum, formatDatum, formatDatumLang, parseDatum } from './datum.js';
+import { richteScanEin, scanZuruecksetzen } from './scan/oberflaeche.js';
 
 const $ = (id) => document.getElementById(id);
 const formular = $('formular');
@@ -178,6 +179,7 @@ $('neu').addEventListener('click', () => {
   formular.reset();
   $('behandlungsbeginn').value = isoDatum(heuteLokal());
   ergebnisVerbergen();
+  scanZuruecksetzen();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('ausstellungsdatum').focus();
 });
@@ -214,4 +216,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Scan (Version 2) ist noch in Arbeit und nur mit ?scan=1 in der Adresse sichtbar.
+if (new URLSearchParams(location.search).get('scan') === '1') {
+  $('scan-bereich').hidden = false;
+  richteScanEin();
+}
 start();

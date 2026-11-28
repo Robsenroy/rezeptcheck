@@ -1,0 +1,3 @@
+# Fremddateien (Tesseract) unverändert speichern, keine Zeilenende-Umwandlung,
+# damit die Prüfsummen in vendor/tesseract/VERSIONEN.md stimmen.
+vendor/** -text

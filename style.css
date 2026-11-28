@@ -176,6 +176,30 @@ input:focus-visible,
   min-height: 60px;
 }
 
+/* --- Scan ------------------------------------------------------------- */
+
+.scan { margin: 0 0 24px; padding-bottom: 20px; border-bottom: 2px solid var(--flaeche); }
+.unsichtbar {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+}
+.scan-knopf {
+  display: flex; align-items: center; justify-content: center;
+  background: #fff; color: var(--blau); border: 3px solid var(--blau);
+  text-align: center;
+}
+.scan-knopf::before { content: "📷"; margin-right: 10px; }
+.unsichtbar:focus-visible + .scan-knopf { outline: 3px solid var(--blau); outline-offset: 2px; }
+.scan-knopf.beschaeftigt { opacity: 0.5; pointer-events: none; }
+.scan-status { margin: 12px 0 0; font-size: 1rem; color: var(--grau); }
+.scan-rohtext { margin-top: 12px; border: 2px solid var(--rahmen); border-radius: 10px; padding: 10px 14px; }
+.scan-rohtext summary { font-weight: 700; cursor: pointer; }
+.scan-rohtext pre {
+  white-space: pre-wrap; word-break: break-word; font-size: 0.85rem;
+  max-height: 50vh; overflow: auto; background: var(--flaeche); padding: 8px; border-radius: 6px;
+}
+.scan-dauer { margin: 8px 0 0; font-size: 0.85rem; color: var(--grau); }
+
 /* --- Ergebnis --------------------------------------------------------- */
 
 .ergebnis {

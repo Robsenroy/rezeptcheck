@@ -30,6 +30,18 @@
   <main>
     <div id="regel-fehler" class="ergebnis rot" role="alert" hidden></div>
 
+    <!-- Scan (Version 2) ist noch in Arbeit: nur sichtbar mit ?scan=1 in der Adresse -->
+    <section class="scan" id="scan-bereich" aria-label="Rezept scannen" hidden>
+      <input type="file" id="foto" class="unsichtbar" accept="image/*" capture="environment">
+      <label for="foto" id="foto-knopf" class="knopf scan-knopf">Rezept fotografieren</label>
+      <p id="scan-status" class="scan-status" aria-live="polite" hidden></p>
+      <details id="scan-rohtext" class="scan-rohtext" hidden>
+        <summary>Erkannter Text (Rohtext)</summary>
+        <pre></pre>
+        <p id="scan-dauer" class="scan-dauer"></p>
+      </details>
+    </section>
+
     <form id="formular" novalidate autocomplete="off">
       <div class="feld" data-feld="ausstellungsdatum">
         <label for="ausstellungsdatum">Ausstellungsdatum</label>

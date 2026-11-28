@@ -1,12 +1,15 @@
 // Service Worker: Hält die App-Dateien auf dem Handy bereit, damit sie auch
-// ohne Internet startet. Er speichert nur Programmdateien und regeln.json,
-// niemals Eingaben (die werden nie an einen Server geschickt).
+// ohne Internet startet.
+//
+// Er speichert AUSSCHLIESSLICH die Programmdateien aus der Liste DATEIEN.
+// Alles andere (z. B. Fotos, Testseiten, beispielrezepte/) wird nie zwischen-
+// gespeichert. Eingaben und Fotos werden ohnehin nie an einen Server geschickt.
 //
 // Strategie "zuerst Netz, dann Zwischenspeicher":
 //   - Mit Internet wird immer die neueste Version geladen (z. B. neue Regeln).
 //   - Ohne Internet (oder wenn das Netz hängt) kommt die gespeicherte Version.
 
-const CACHE = 'rezeptcheck-v2';
+const CACHE = 'rezeptcheck-v3';
 const WARTEZEIT_MS = 4000;
 
 const DATEIEN = [
@@ -20,10 +23,24 @@ const DATEIEN = [
   'js/icdPruefung.js',
   'js/pruefung.js',
   'js/regeln.js',
+  'js/scan/bild.js',
+  'js/scan/ocr.js',
+  'js/scan/oberflaeche.js',
+  'vendor/tesseract/tesseract.esm.min.js',
+  'vendor/tesseract/worker.min.js',
+  // Tesseract nimmt je nach Gerät eine der drei Varianten; alle drei werden
+  // vorab gespeichert, damit der Scan auch beim ersten Mal offline geht.
+  'vendor/tesseract/core/tesseract-core-lstm.wasm.js',
+  'vendor/tesseract/core/tesseract-core-simd-lstm.wasm.js',
+  'vendor/tesseract/core/tesseract-core-relaxedsimd-lstm.wasm.js',
+  'vendor/tesseract/lang/deu.traineddata',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
 ];
+
+// Erlaubte Pfade (ohne ?…), bezogen auf den Ort der App
+const ERLAUBT = new Set(DATEIEN.map((d) => new URL(d, self.registration.scope).pathname));
 
 self.addEventListener('install', (ereignis) => {
   ereignis.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)));
@@ -40,7 +57,9 @@ self.addEventListener('activate', (ereignis) => {
 
 self.addEventListener('fetch', (ereignis) => {
   const anfrage = ereignis.request;
-  if (anfrage.method !== 'GET' || new URL(anfrage.url).origin !== self.location.origin) return;
+  const url = new URL(anfrage.url);
+  if (anfrage.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (!ERLAUBT.has(url.pathname)) return; // nicht in der Liste: Browser lädt normal, nichts wird gespeichert
   ereignis.respondWith(netzZuerst(anfrage));
 });
 

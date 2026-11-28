@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Rezeptcheck – Scan-Auswertung</title>
+  <link rel="stylesheet" href="tests.css">
+  <script type="module" src="scan-auswertung.js"></script>
+</head>
+<body>
+  <h1>Scan-Auswertung (nur lokal)</h1>
+  <p class="klein">
+    Liest alle Fotos aus <code>beispielrezepte/</code> mit derselben Vorbereitung und Texterkennung wie die App
+    und vergleicht mit <code>beispielrezepte/sollwerte.txt</code>. Fotos und Text bleiben im Browser und werden
+    nicht gespeichert. Der Ordner wird nie hochgeladen, deshalb funktioniert diese Seite nur am PC.
+  </p>
+  <p><button type="button" id="start">Auswertung starten</button></p>
+  <p id="zusammenfassung">Noch nicht gestartet.</p>
+
+  <h2>Stufe 1 – im Rohtext lesbar?</h2>
+  <div class="tabelle-rahmen">
+    <table>
+      <thead>
+        <tr>
+          <th>Foto</th><th>Datum</th><th>ICD-Codes</th><th>Diagnosegruppe</th>
+          <th>Vorbereiten</th><th>Texterkennung laden</th><th>Erkennen</th><th>Gesamt</th><th>Tesseract-Konfidenz</th>
+        </tr>
+      </thead>
+      <tbody id="stufe1"></tbody>
+    </table>
+  </div>
+
+  <h2>Rohtext je Foto</h2>
+  <p class="klein">Enthält Patientendaten. Nur zum Nachsehen am Bildschirm.</p>
+  <div id="rohtexte"></div>
+</body>
+</html>
