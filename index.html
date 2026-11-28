@@ -35,11 +35,6 @@
       <input type="file" id="foto" class="unsichtbar" accept="image/*" capture="environment">
       <label for="foto" id="foto-knopf" class="knopf scan-knopf">Rezept fotografieren</label>
       <p id="scan-status" class="scan-status" aria-live="polite" hidden></p>
-      <details id="scan-rohtext" class="scan-rohtext" hidden>
-        <summary>Erkannter Text (Rohtext)</summary>
-        <pre></pre>
-        <p id="scan-dauer" class="scan-dauer"></p>
-      </details>
     </section>
 
     <form id="formular" novalidate autocomplete="off">
@@ -68,13 +63,16 @@
         <div class="gruppen" id="gruppen"><!-- wird aus regeln.json gefüllt --></div>
       </fieldset>
 
-      <div class="feld schalter" data-feld="dringlich">
-        <label>
-          <input type="checkbox" id="dringlich" name="dringlich">
-          <span>Dringlicher Behandlungsbedarf angekreuzt<br>
-            <small id="dringlich-hinweis">(kürzere Frist)</small></span>
-        </label>
-      </div>
+      <!-- Ja/Nein statt Häkchen: nach einem Scan ist nichts vorgewählt und muss
+           von Hand bestätigt werden (das Kreuz auf dem Rezept wird nicht gelesen) -->
+      <fieldset class="feld" data-feld="dringlich">
+        <legend>Dringlicher Behandlungsbedarf angekreuzt?
+          <small id="dringlich-hinweis" class="optional">(kürzere Frist)</small></legend>
+        <div class="gruppen janein">
+          <label><input type="radio" name="dringlich" value="ja"><span class="kuerzel">Ja</span></label>
+          <label><input type="radio" name="dringlich" value="nein" checked><span class="kuerzel">Nein</span></label>
+        </div>
+      </fieldset>
 
       <div class="feld" data-feld="behandlungsbeginn">
         <label for="behandlungsbeginn">Behandlungsbeginn</label>

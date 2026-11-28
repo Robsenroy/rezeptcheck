@@ -192,13 +192,19 @@ input:focus-visible,
 .unsichtbar:focus-visible + .scan-knopf { outline: 3px solid var(--blau); outline-offset: 2px; }
 .scan-knopf.beschaeftigt { opacity: 0.5; pointer-events: none; }
 .scan-status { margin: 12px 0 0; font-size: 1rem; color: var(--grau); }
-.scan-rohtext { margin-top: 12px; border: 2px solid var(--rahmen); border-radius: 10px; padding: 10px 14px; }
-.scan-rohtext summary { font-weight: 700; cursor: pointer; }
-.scan-rohtext pre {
-  white-space: pre-wrap; word-break: break-word; font-size: 0.85rem;
-  max-height: 50vh; overflow: auto; background: var(--flaeche); padding: 8px; border-radius: 6px;
+.gruppen.janein { grid-template-columns: repeat(2, 1fr); }
+.gruppen.janein label { min-height: 64px; }
+
+/* Nach dem Scan: Felder, die von Hand geprüft werden müssen */
+.feld.scan-pruefen input[type="date"],
+.feld.scan-pruefen input[type="text"],
+.feld.scan-pruefen .gruppen label {
+  border-color: #b38f00;
+  border-width: 3px;
+  background: var(--gelb-hell);
 }
-.scan-dauer { margin: 8px 0 0; font-size: 0.85rem; color: var(--grau); }
+.scan-hinweis { margin: 6px 0 0; font-size: 0.95rem; font-weight: 600; color: #6b5400; }
+.scan-hinweis.info { font-weight: 400; color: var(--grau); }
 
 /* --- Ergebnis --------------------------------------------------------- */
 

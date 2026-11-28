@@ -14,6 +14,7 @@
 import { pruefeRezept } from '../js/pruefung.js';
 import { validiereRegeln } from '../js/regeln.js';
 import { parseDatum, formatDatum } from '../js/datum.js';
+import { fuehreFelderTestsAus } from './felder-testfaelle.js';
 
 const HEUTE = '27.11.2026'; // Freitag
 
@@ -94,12 +95,12 @@ export const testfaelle = [
   { nr: '22', name: 'Dringlich: Tag 15 (abgelaufen)',
     eingabe: rezept({ ausstellungsdatum: '12.11.2026', dringlich: true }),
     erwartet: { status: 'rot', frist: ['frist'], diagnose: 'gruen', letzterTag: '26.11.2026', text: 'dringlichem' } },
-  { nr: '22a', name: 'UI1 nicht dringlich: Tag 28 (bestätigt)',
+  { nr: '22a', name: 'UI1 Tag 28: Frist grün, Diagnose gelb (nicht geprüft)',
     eingabe: rezept({ ausstellungsdatum: '30.10.2026', icdText: 'L60.0', diagnosegruppe: 'UI1' }),
-    erwartet: { ...ok, letzterTag: '27.11.2026' } },
-  { nr: '22b', name: 'UI1 dringlich: 14 Tage gelten auch hier (noch zu bestätigen)',
+    erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', letzterTag: '27.11.2026', text: 'wird von der App nicht geprüft' } },
+  { nr: '22b', name: 'UI1 dringlich Tag 15: Frist bleibt Rot',
     eingabe: rezept({ ausstellungsdatum: '12.11.2026', icdText: 'L60.0', diagnosegruppe: 'UI1', dringlich: true }),
-    erwartet: { status: 'rot', frist: ['frist'], diagnose: 'gruen', letzterTag: '26.11.2026' } },
+    erwartet: { status: 'rot', frist: ['frist'], diagnose: 'gelb', letzterTag: '26.11.2026' } },
   { nr: '23', name: 'Nicht dringlich: Tag 15 ist in Ordnung',
     eingabe: rezept({ ausstellungsdatum: '12.11.2026' }),
     erwartet: { ...ok, letzterTag: '10.12.2026' } },
@@ -169,12 +170,12 @@ export const testfaelle = [
   { nr: 'C11', name: 'G82.12 mit Zusatzcode G82.64 bei QF',
     eingabe: rezept({ icdText: 'G82.12 G82.64', diagnosegruppe: 'QF' }),
     erwartet: ok },
-  { nr: 'C12', name: 'L60.0 R bei UI1',
+  { nr: 'C12', name: 'L60.0 R bei UI1: Gelb, wird von der App nicht geprüft',
     eingabe: rezept({ icdText: 'L60.0 R', diagnosegruppe: 'UI1' }),
-    erwartet: ok },
-  { nr: 'C13', name: 'Texterkennung: L6O.O bei UI2',
-    eingabe: rezept({ icdText: 'L6O.O', diagnosegruppe: 'UI2' }),
-    erwartet: ok },
+    erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'UI1 (Eingewachsener Nagel (Nagelspange)) wird von der App nicht geprüft' } },
+  { nr: 'C13', name: 'UI2 ohne Diagnose: ebenfalls nur Gelb (nicht geprüft)',
+    eingabe: rezept({ icdText: '', diagnosegruppe: 'UI2' }),
+    erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'UI2 (Eingewachsener Nagel (Nagelspange)) wird von der App nicht geprüft' } },
   { nr: 'C14', name: 'Unbekannter Code M79.6',
     eingabe: rezept({ icdText: 'M79.6' }),
     erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'M79.6: nicht in der Tabelle' } },
@@ -241,9 +242,15 @@ export const testfaelle = [
   { nr: 'T1', name: 'QF nur Klartext: Gelb',
     eingabe: rezept({ icdText: '', klartext: 'Querschnittlähmung Th10', diagnosegruppe: 'QF' }),
     erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'auf Therapierelevanz prüfen' } },
-  { nr: 'T2', name: 'UI1 nur Klartext: Gelb, Klartext dort nicht vorgesehen',
-    eingabe: rezept({ icdText: '', klartext: 'eingewachsener Nagel', diagnosegruppe: 'UI1' }),
-    erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'Kein Code gefunden, der sicher zu UI1 passt' } },
+  { nr: 'T2', name: 'NF nur Klartext: Gelb mit Klartext-Hinweis',
+    eingabe: rezept({ icdText: '', klartext: 'Beispieldiagnose', diagnosegruppe: 'NF' }),
+    erwartet: { status: 'gelb', frist: [], diagnose: 'gelb', text: 'Klartextdiagnose vorhanden' } },
+  { nr: 'R-UI', name: 'Regeldatei: „geprueft“ muss true/false sein',
+    regeln: { stand: '2026-11-28', fristTage: 28, fristTageDringlich: 14,
+      diagnosegruppen: [{ kuerzel: 'UI1', bezeichnung: 'x', geprueft: 'nein' }],
+      icdTabelle: { 2026: { codes: { 'L60.0': { gruppen: ['UI1'], typ: 'primaer' } } } } },
+    eingabe: rezept({ diagnosegruppe: 'UI1' }),
+    erwartet: { status: 'rot', regelfehler: true } },
   { nr: 'T3', name: 'Passender Code + Klartext: Grün',
     eingabe: rezept({ klartext: 'Diabetisches Fußsyndrom' }),
     erwartet: ok },
@@ -337,6 +344,9 @@ export function fuehreAlleTestsAus(echteRegeln) {
       texte: v.fehler,
     });
   }
+
+  // Scan: Felder deuten (erfundene Werte, keine Fotos)
+  ergebnisse.push(...fuehreFelderTestsAus());
 
   return ergebnisse;
 }

@@ -12,6 +12,8 @@ const ergebnisFeld = $('ergebnis');
 const knopfPruefen = $('pruefen');
 
 let regeln = null;
+// Nach einem Scan: Werte müssen bestätigt werden, „dringlich“ muss von Hand gewählt sein
+let scanModus = false;
 
 // --- Start ------------------------------------------------------------------
 
@@ -27,7 +29,14 @@ async function start() {
   baueGruppenKnoepfe(regeln.diagnosegruppen);
   $('dringlich-hinweis').textContent = `(Frist ${regeln.fristTageDringlich} statt ${regeln.fristTage} Tage)`;
   $('regelstand').textContent = `Regelstand: ${formatDatum(parseDatum(regeln.stand).datum)}`;
-  knopfPruefen.disabled = false;
+  aktualisiereKnopf();
+}
+
+// Prüfen-Knopf: ohne Regeln nie; nach einem Scan erst, wenn „dringlich“ gewählt ist
+function aktualisiereKnopf() {
+  const dringlichGewaehlt = formular.elements.dringlich.value !== '';
+  knopfPruefen.disabled = !regeln || (scanModus && !dringlichGewaehlt);
+  knopfPruefen.textContent = scanModus ? 'Werte stimmen – prüfen' : 'Prüfen';
 }
 
 function zeigeRegelFehler(fehler) {
@@ -64,7 +73,7 @@ function leseEingabe() {
   return {
     ausstellungsdatum: $('ausstellungsdatum').value,
     behandlungsbeginn: $('behandlungsbeginn').value,
-    dringlich: $('dringlich').checked,
+    dringlich: formular.elements.dringlich.value === 'ja',
     diagnosegruppe: formular.elements.diagnosegruppe?.value ?? '',
     icdText: $('icd').value,
     klartext: $('klartext').value,
@@ -73,7 +82,7 @@ function leseEingabe() {
 
 formular.addEventListener('submit', (ereignis) => {
   ereignis.preventDefault();
-  if (!regeln) return;
+  if (!regeln || knopfPruefen.disabled) return;
   const eingabe = leseEingabe();
   // "heute" bei jedem Klick neu bestimmen (die App kann über Nacht offen bleiben)
   zeigeErgebnis(pruefeRezept(eingabe, regeln, heuteLokal()), eingabe);
@@ -173,6 +182,74 @@ function ergebnisVerbergen() {
 formular.addEventListener('input', ergebnisVerbergen);
 formular.addEventListener('change', ergebnisVerbergen);
 
+// Wer ein gelb markiertes Feld ändert, hat es angesehen: Markierung weg.
+function feldBearbeitet(ereignis) {
+  const feld = ereignis.target.closest('.feld');
+  if (feld) entferneScanHinweis(feld);
+  aktualisiereKnopf();
+}
+formular.addEventListener('input', feldBearbeitet);
+formular.addEventListener('change', feldBearbeitet);
+
+// --- Werte aus dem Scan übernehmen -------------------------------------------------
+// felder: { datum, icd, gruppe, klartext } je { wert, sicher, grund } (siehe scan/ablauf.js)
+
+function uebernehmeScan(felder) {
+  formular.reset();
+  $('behandlungsbeginn').value = isoDatum(heuteLokal());
+  ergebnisVerbergen();
+  entferneAlleScanHinweise();
+  scanModus = true;
+
+  // Ausstellungsdatum
+  const d = parseDatum(felder.datum.wert);
+  $('ausstellungsdatum').value = d.ok ? isoDatum(d.datum) : '';
+  if (!d.ok) scanHinweis('ausstellungsdatum', 'Datum nicht erkannt – bitte vom Rezept eintragen.');
+  else if (!felder.datum.sicher) scanHinweis('ausstellungsdatum', 'Datum unsicher gelesen – bitte mit dem Rezept vergleichen.');
+
+  // ICD: nur sauber erkannte Codes; unlesbare Reste wurden verworfen
+  $('icd').value = felder.icd.wert;
+  if (!felder.icd.wert) scanHinweis('icd', 'Kein ICD-Code erkannt – bitte vom Rezept eintragen.');
+  else if (!felder.icd.sicher) {
+    scanHinweis('icd', 'Nicht alles war lesbar; eingetragen sind nur sicher erkannte Codes – bitte mit dem Rezept vergleichen.');
+  }
+
+  // Diagnosegruppe (der Scan erkennt nur DF, NF, QF)
+  const radio = [...formular.elements.diagnosegruppe].find((r) => r.value === felder.gruppe.wert);
+  if (radio) radio.checked = true;
+  if (!radio || !felder.gruppe.sicher) {
+    scanHinweis('diagnosegruppe', 'Diagnosegruppe nicht sicher erkannt – bitte auswählen (UI1/UI2 immer von Hand).');
+  }
+
+  // Klartext wird nicht gelesen, sondern von Hand eingetragen
+  scanHinweis('klartext', 'Wird nicht vom Foto gelesen – bitte von Hand eintragen, falls auf dem Rezept.', true);
+
+  // Dringlich: immer von Hand
+  for (const r of formular.elements.dringlich) r.checked = false;
+  scanHinweis('dringlich', 'Bitte auf dem Rezept nachsehen und Ja oder Nein tippen.');
+
+  aktualisiereKnopf();
+  formular.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Hinweis unter einem Feld; nurInfo = grauer Hinweis ohne gelbe Markierung
+function scanHinweis(name, text, nurInfo = false) {
+  const feld = feldElement(name);
+  if (!feld) return;
+  if (!nurInfo) feld.classList.add('scan-pruefen');
+  const p = neu('p', `scan-hinweis${nurInfo ? ' info' : ''}`, text);
+  feld.append(p);
+}
+
+function entferneScanHinweis(feld) {
+  feld.classList.remove('scan-pruefen');
+  feld.querySelectorAll('.scan-hinweis').forEach((p) => p.remove());
+}
+
+function entferneAlleScanHinweise() {
+  document.querySelectorAll('.feld').forEach(entferneScanHinweis);
+}
+
 // --- Neues Rezept -------------------------------------------------------------
 
 $('neu').addEventListener('click', () => {
@@ -180,6 +257,9 @@ $('neu').addEventListener('click', () => {
   $('behandlungsbeginn').value = isoDatum(heuteLokal());
   ergebnisVerbergen();
   scanZuruecksetzen();
+  entferneAlleScanHinweise();
+  scanModus = false;
+  aktualisiereKnopf();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('ausstellungsdatum').focus();
 });
@@ -219,6 +299,6 @@ if ('serviceWorker' in navigator) {
 // Scan (Version 2) ist noch in Arbeit und nur mit ?scan=1 in der Adresse sichtbar.
 if (new URLSearchParams(location.search).get('scan') === '1') {
   $('scan-bereich').hidden = false;
-  richteScanEin();
+  richteScanEin(uebernehmeScan);
 }
 start();

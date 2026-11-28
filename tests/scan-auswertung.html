@@ -18,7 +18,19 @@
   <p><button type="button" id="start">Auswertung starten</button></p>
   <p id="zusammenfassung">Noch nicht gestartet.</p>
 
-  <h2>Stufe 1 – im Rohtext lesbar?</h2>
+  <h2>Stufe 2 – Felder gegen sollwerte.txt</h2>
+  <p class="klein">richtig / falsch / nicht gefunden; dahinter ob die App den Wert als sicher oder unsicher (gelb) einstufen würde.
+    Klartext gilt ab 90 % Übereinstimmung als richtig.</p>
+  <div class="tabelle-rahmen">
+    <table>
+      <thead>
+        <tr><th>Foto</th><th>Datum</th><th>ICD-Codes</th><th>Diagnosegruppe</th><th>Klartext</th><th>Beschriftungen</th><th>Dauer</th></tr>
+      </thead>
+      <tbody id="stufe2"></tbody>
+    </table>
+  </div>
+
+  <h2>Stufe 1 – im Rohtext lesbar? (Adresse mit ?stufe=1)</h2>
   <div class="tabelle-rahmen">
     <table>
       <thead>

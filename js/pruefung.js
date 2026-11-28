@@ -127,6 +127,18 @@ function pruefeDiagnoseTeil(eingabe, regeln) {
     };
   }
 
+  // Gruppen mit "geprueft": false (derzeit UI1/UI2) prüft die App nicht: immer Gelb.
+  // Die Frist wird trotzdem geprüft (eigene Teilprüfung).
+  const eintrag = regeln.diagnosegruppen.find((g) => g.kuerzel === gruppe);
+  if (eintrag && eintrag.geprueft === false) {
+    return {
+      status: 'gelb',
+      gruende: [`${gruppe} (${eintrag.bezeichnung}) wird von der App nicht geprüft – Diagnose bitte von Hand prüfen.`],
+      hinweise: [],
+      codes: [],
+    };
+  }
+
   // Das Jahr der Ausstellung wählt den Block der ICD-Tabelle.
   const a = parseDatum(eingabe.ausstellungsdatum);
   const datum = a.ok ? new Date(a.datum.j, a.datum.m - 1, a.datum.t) : undefined;

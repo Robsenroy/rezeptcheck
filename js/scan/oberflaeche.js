@@ -1,56 +1,48 @@
-// Scan-Knopf in der App. Stufe 1: Foto lesen und den Rohtext anzeigen.
-// Das Foto bleibt nur im Arbeitsspeicher und wird nach dem Lesen verworfen.
+// Scan-Knopf in der App: Foto lesen und die erkannten Werte an die App geben.
+// Das Foto bleibt nur im Arbeitsspeicher und wird nach dem Lesen verworfen
+// (scanneRezept gibt alle Bilder frei und beendet den Worker).
 
-import { bereiteFotoVor, verwerfe } from './bild.js';
+import { heuteLokal } from '../datum.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function richteScanEin() {
+// nachScan(felder) trägt die Werte in das Formular ein (siehe app.js)
+export function richteScanEin(nachScan) {
   const eingabe = $('foto');
   eingabe.addEventListener('change', async () => {
     const datei = eingabe.files?.[0];
     eingabe.value = ''; // Verweis auf die Datei sofort lösen
-    if (datei) await scanne(datei);
+    if (datei) await scanne(datei, nachScan);
   });
 }
 
-// Rohtext und Status ausblenden (z. B. bei "Neues Rezept")
 export function scanZuruecksetzen() {
   $('scan-status').hidden = true;
-  $('scan-rohtext').hidden = true;
-  $('scan-rohtext').querySelector('pre').textContent = '';
-  $('scan-dauer').textContent = '';
+  $('scan-status').textContent = '';
 }
 
-async function scanne(datei) {
+async function scanne(datei, nachScan) {
   const knopf = $('foto-knopf');
   knopf.classList.add('beschaeftigt');
   knopf.setAttribute('aria-disabled', 'true');
   $('foto').disabled = true;
-  scanZuruecksetzen();
   zeigeStatus('Foto wird vorbereitet …');
 
-  let vorbereitet = null;
   try {
-    vorbereitet = await bereiteFotoVor(datei);
-    const { erkenneText } = await import('./ocr.js');
-    const ergebnis = await erkenneText(vorbereitet.canvas, (text, anteil) => {
-      zeigeStatus(`${text} … ${Math.round(anteil * 100)} %`);
+    const { scanneRezept } = await import('./ablauf.js');
+    const r = await scanneRezept(datei, {
+      heute: heuteLokal(),
+      fortschritt: (text, anteil) => zeigeStatus(`${text} … ${Math.round(anteil * 100)} %`),
     });
-
-    $('scan-rohtext').querySelector('pre').textContent = ergebnis.text || '(kein Text erkannt)';
-    $('scan-dauer').textContent =
-      `Vorbereiten ${sek(vorbereitet.dauerMs)} · Texterkennung laden ${sek(ergebnis.dauer.workerLadenMs)}`
-      + ` · Erkennen ${sek(ergebnis.dauer.erkennungMs)}`
-      + ` · gesamt ${sek(vorbereitet.dauerMs + ergebnis.dauer.workerLadenMs + ergebnis.dauer.erkennungMs)}`;
-    $('scan-rohtext').hidden = false;
-    $('scan-rohtext').open = true;
-    zeigeStatus('Fertig. Bitte den erkannten Text mit dem Rezept vergleichen.');
+    nachScan(r.felder);
+    const z = r.zeiten;
+    zeigeStatus(
+      'Werte eingetragen. Bitte jedes Feld mit dem Rezept vergleichen, gelb markierte besonders. '
+      + `(Gelesen in ${sek(z.gesamtMs)}: Laden ${sek(z.ladenMs)}, Blatt ${sek(z.durchgang1Ms)}, Felder ${sek(z.felderMs)})`,
+    );
   } catch (fehler) {
-    zeigeStatus(`Das Foto konnte nicht gelesen werden: ${fehler.message ?? fehler}`);
+    zeigeStatus(`Das Foto konnte nicht gelesen werden: ${fehler.message ?? fehler}. Bitte die Werte von Hand eintragen.`);
   } finally {
-    verwerfe(vorbereitet?.canvas);
-    vorbereitet = null;
     knopf.classList.remove('beschaeftigt');
     knopf.removeAttribute('aria-disabled');
     $('foto').disabled = false;

@@ -11,43 +11,10 @@ const PFADE = {
   langPath: new URL('lang/', VENDOR).href,   // lädt lang/deu.traineddata
 };
 
-// Erkennt den Text in einem vorbereiteten Bild (Canvas).
-// fortschritt(text, anteil) wird während des Ladens und Erkennens aufgerufen.
-// Ergebnis: { text, bloecke, konfidenz, dauer: { workerLadenMs, erkennungMs } }
-// einstellungen.psm: Seitenaufteilung von Tesseract ('6' = ein Textblock,
-// '3' = automatisch, '11' = verstreuter Text). Ohne Angabe gilt PSM_STANDARD.
+// Seitenaufteilung von Tesseract: '6' = ein Textblock, '7' = eine Zeile,
+// '3' = automatisch, '11' = verstreuter Text.
 // Stufe 1 (28.11.2026): '6' bei 2000 px liest das Datum am zuverlässigsten (8/8).
 export const PSM_STANDARD = '6';
-
-export async function erkenneText(bild, fortschritt = () => {}, einstellungen = {}) {
-  const t0 = performance.now();
-  const worker = await Tesseract.createWorker('deu', Tesseract.OEM.LSTM_ONLY, {
-    ...PFADE,
-    gzip: false,            // deu.traineddata liegt unkomprimiert vor
-    workerBlobURL: false,   // Worker direkt aus der Datei starten (Sicherheitsregel: worker-src 'self')
-    cacheMethod: 'none',    // nichts in IndexedDB ablegen; Offline-Speicher macht sw.js
-    logger: (m) => fortschritt(STATUS[m.status] ?? m.status, m.progress ?? 0),
-  });
-  const t1 = performance.now();
-
-  try {
-    await worker.setParameters({ tessedit_pageseg_mode: einstellungen.psm ?? PSM_STANDARD });
-    const { data } = await worker.recognize(
-      bild,
-      { rotateAuto: true },                // leicht schräge Fotos gerade rechnen
-      { text: true, blocks: true },        // Text und Wortpositionen (für Stufe 2)
-    );
-    const t2 = performance.now();
-    return {
-      text: data.text ?? '',
-      bloecke: data.blocks ?? [],
-      konfidenz: data.confidence ?? null,
-      dauer: { workerLadenMs: t1 - t0, erkennungMs: t2 - t1 },
-    };
-  } finally {
-    await worker.terminate();
-  }
-}
 
 const STATUS = {
   'loading tesseract core': 'Texterkennung wird geladen',
@@ -56,3 +23,51 @@ const STATUS = {
   'initializing api': 'Texterkennung startet',
   'recognizing text': 'Text wird gelesen',
 };
+
+// Startet einen Worker für mehrere Lesevorgänge. Immer mit beende() schließen.
+// Rückgabe: { lies(bild, einstellungen), beende(), ladeMs }
+export async function oeffneErkennung(fortschritt = () => {}) {
+  const t0 = performance.now();
+  const worker = await Tesseract.createWorker('deu', Tesseract.OEM.LSTM_ONLY, {
+    ...PFADE,
+    gzip: false,            // deu.traineddata liegt unkomprimiert vor
+    workerBlobURL: false,   // Worker direkt aus der Datei starten (Sicherheitsregel: worker-src 'self')
+    cacheMethod: 'none',    // nichts in IndexedDB ablegen; Offline-Speicher macht sw.js
+    logger: (m) => fortschritt(STATUS[m.status] ?? m.status, m.progress ?? 0),
+  });
+  const ladeMs = performance.now() - t0;
+
+  // einstellungen: { psm, zeichen (erlaubte Zeichen, '' = alle), drehenAuto, winkel, woerter }
+  async function lies(bild, einstellungen = {}) {
+    const t = performance.now();
+    await worker.setParameters({
+      tessedit_pageseg_mode: einstellungen.psm ?? PSM_STANDARD,
+      tessedit_char_whitelist: einstellungen.zeichen ?? '',
+    });
+    const optionen = einstellungen.drehenAuto
+      ? { rotateAuto: true }
+      : { rotateRadians: einstellungen.winkel ?? 0 };
+    const { data } = await worker.recognize(bild, optionen, { text: true, blocks: einstellungen.woerter !== false });
+    return {
+      text: data.text ?? '',
+      bloecke: data.blocks ?? [],
+      konfidenz: data.confidence ?? null,
+      winkel: data.rotateRadians ?? 0,
+      dauerMs: performance.now() - t,
+    };
+  }
+
+  return { lies, beende: () => worker.terminate(), ladeMs };
+}
+
+// Einfacher Gesamtdurchgang (Stufe 1): ganzes Bild lesen.
+// Ergebnis: { text, bloecke, konfidenz, winkel, dauer: { workerLadenMs, erkennungMs } }
+export async function erkenneText(bild, fortschritt = () => {}, einstellungen = {}) {
+  const erkennung = await oeffneErkennung(fortschritt);
+  try {
+    const r = await erkennung.lies(bild, { drehenAuto: true, psm: einstellungen.psm });
+    return { ...r, dauer: { workerLadenMs: erkennung.ladeMs, erkennungMs: r.dauerMs } };
+  } finally {
+    await erkennung.beende();
+  }
+}
