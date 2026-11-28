@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Codes: Tabelle Heilmittelkatalog Podologie (fachlich geprüft am 28.11.2026, 27.11.2026), korrigiert nach Prüfung gegen ICD-10-GM 2026, Heilmittel-Richtlinie und Anlage 3 GKV-Rahmenvertrag Podologie (28.11.2026). Die ICD-Tabelle ist KEINE abschließende Positivliste: unbekannte Codes ergeben Gelb. Alte Fassung: regeln-alt-2026-11-27.json",
+  "_hinweis": "Codes: Tabelle Heilmittelkatalog Podologie (Stand 27.11.2026, fachlich geprüft am 28.11.2026), korrigiert nach Prüfung gegen ICD-10-GM 2026, Heilmittel-Richtlinie und Anlage 3 GKV-Rahmenvertrag Podologie (28.11.2026). Die ICD-Tabelle ist KEINE abschließende Positivliste: unbekannte Codes ergeben Gelb. Alte Fassung: regeln-alt-2026-11-27.json",
   "stand": "2026-11-28",
   "fristTage": 28,
   "fristTageDringlich": 14,
