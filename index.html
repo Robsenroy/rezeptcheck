@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Sicherheitsregel für den Browser: Die Seite darf nur Dateien von ihrer
+       eigenen Adresse laden und keine Verbindung zu anderen Servern aufbauen.
+       So können eingegebene Daten das Gerät nicht verlassen. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Rezeptcheck</title>
+  <meta name="description" content="Heilmittel-Verordnungen für die Podologie vor der Behandlung prüfen">
+  <meta name="theme-color" content="#1d4f91">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rezeptcheck">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="kopf">
+    <h1>Rezeptcheck</h1>
+    <p>Heilmittel-Verordnung Podologie prüfen</p>
+  </header>
+
+  <main>
+    <div id="regel-fehler" class="ergebnis rot" role="alert" hidden></div>
+
+    <form id="formular" novalidate autocomplete="off">
+      <div class="feld" data-feld="ausstellungsdatum">
+        <label for="ausstellungsdatum">Ausstellungsdatum</label>
+        <input type="date" id="ausstellungsdatum" name="ausstellungsdatum">
+      </div>
+
+      <div class="feld" data-feld="icd">
+        <label for="icd">ICD-10-Codes</label>
+        <input type="text" id="icd" name="icd" placeholder="z. B. E11.40† G63.2*"
+               aria-describedby="icd-hilfe"
+               autocapitalize="characters" autocorrect="off" spellcheck="false"
+               autocomplete="off" enterkeyhint="next">
+        <p class="hilfe" id="icd-hilfe">Alle Codes vom Rezept, mit Leerzeichen getrennt. † darf als + getippt werden.</p>
+      </div>
+
+      <div class="feld" data-feld="klartext">
+        <label for="klartext">Diagnose im Klartext <span class="optional">(falls auf dem Rezept)</span></label>
+        <textarea id="klartext" name="klartext" rows="2" autocomplete="off"
+                  placeholder="z. B. Querschnittlähmung Th10"></textarea>
+      </div>
+
+      <fieldset class="feld" data-feld="diagnosegruppe">
+        <legend>Diagnosegruppe</legend>
+        <div class="gruppen" id="gruppen"><!-- wird aus regeln.json gefüllt --></div>
+      </fieldset>
+
+      <div class="feld schalter" data-feld="dringlich">
+        <label>
+          <input type="checkbox" id="dringlich" name="dringlich">
+          <span>Dringlicher Behandlungsbedarf angekreuzt<br>
+            <small id="dringlich-hinweis">(kürzere Frist)</small></span>
+        </label>
+      </div>
+
+      <div class="feld" data-feld="behandlungsbeginn">
+        <label for="behandlungsbeginn">Behandlungsbeginn</label>
+        <input type="date" id="behandlungsbeginn" name="behandlungsbeginn">
+      </div>
+
+      <button type="submit" id="pruefen" class="knopf haupt" disabled>Prüfen</button>
+    </form>
+
+    <section id="ergebnis" class="ergebnis" aria-live="polite" tabindex="-1" hidden></section>
+
+    <button type="button" id="neu" class="knopf neben">Neues Rezept</button>
+  </main>
+
+  <footer class="fuss">
+    <p id="regelstand">Prüfregeln werden geladen …</p>
+    <p>Eingaben bleiben auf diesem Gerät und werden nicht gespeichert.</p>
+  </footer>
+</body>
+</html>
