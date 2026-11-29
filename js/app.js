@@ -12,7 +12,7 @@ const ergebnisFeld = $('ergebnis');
 const knopfPruefen = $('pruefen');
 
 let regeln = null;
-// Nach einem Scan: Werte müssen bestätigt werden, „dringlich“ muss von Hand gewählt sein
+// Nach einem Scan heißt der Knopf „Werte stimmen – prüfen“
 let scanModus = false;
 
 // --- Start ------------------------------------------------------------------
@@ -32,10 +32,9 @@ async function start() {
   aktualisiereKnopf();
 }
 
-// Prüfen-Knopf: ohne Regeln nie; nach einem Scan erst, wenn „dringlich“ gewählt ist
+// Prüfen-Knopf: ohne einwandfreie Regeln nie aktiv
 function aktualisiereKnopf() {
-  const dringlichGewaehlt = formular.elements.dringlich.value !== '';
-  knopfPruefen.disabled = !regeln || (scanModus && !dringlichGewaehlt);
+  knopfPruefen.disabled = !regeln;
   knopfPruefen.textContent = scanModus ? 'Werte stimmen – prüfen' : 'Prüfen';
 }
 
@@ -224,9 +223,9 @@ function uebernehmeScan(felder) {
   // Klartext wird nicht gelesen, sondern von Hand eingetragen
   scanHinweis('klartext', 'Wird nicht vom Foto gelesen – bitte von Hand eintragen, falls auf dem Rezept.', true);
 
-  // Dringlich: immer von Hand
-  for (const r of formular.elements.dringlich) r.checked = false;
-  scanHinweis('dringlich', 'Bitte auf dem Rezept nachsehen und Ja oder Nein tippen.');
+  // Dringlich: wird nicht gelesen. Wie bei der Handeingabe ist „Nein“ vorgewählt
+  // (formular.reset() oben), weil dringliche Rezepte in der Praxis kaum vorkommen.
+  scanHinweis('dringlich', '„Nein“ ist vorgewählt – bei Kreuz auf dem Rezept „Ja“ tippen.', true);
 
   aktualisiereKnopf();
   formular.scrollIntoView({ behavior: 'smooth', block: 'start' });
