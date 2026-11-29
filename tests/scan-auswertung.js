@@ -253,6 +253,9 @@ async function stufe2() {
   const felder = ['datum', 'icd', 'gruppe', 'klartext'];
   const zaehler = Object.fromEntries(felder.map((f) => [f, { richtig: 0, falschSicher: 0, richtigSicher: 0 }]));
   const dauern = [];
+  // Nur Urteile (richtig/falsch/nicht gefunden, sicher ja/nein) – keine Werte
+  const ergebnisse = [];
+  window.__ergebnis = ergebnisse;
 
   for (const [i, s] of soll.entries()) {
     $('zusammenfassung').textContent = `Foto ${i + 1} von ${soll.length}: ${s.datei} …`;
@@ -263,6 +266,15 @@ async function stufe2() {
     try {
       const blob = await (await fetch(ORDNER + encodeURIComponent(s.datei), { cache: 'no-store' })).blob();
       const r = await scanneRezept(blob, { heute: heuteLokal(), einstellungen: { seite: EINSTELLUNG.seite, psm: EINSTELLUNG.psm } });
+      const aufloesung = `${r.bild.breite} × ${r.bild.hoehe}`;
+      if (r.zuKlein) {
+        for (const f of felder) zelle(tr, 'nicht gefunden: Foto zu klein', 'urteil-nicht-gefunden').dataset.feld = f;
+        zelle(tr, '–');
+        zelle(tr, `${aufloesung} – zu klein`);
+        zelle(tr, '–');
+        ergebnisse.push({ datei: s.datei, gruppeSoll: s.gruppe, zuKlein: true, lageSicher: false, felder: Object.fromEntries(felder.map((f) => [f, { urteil: 'nicht gefunden', sicher: false }])) });
+        continue;
+      }
       const v = vergleiche(s, r.felder);
       for (const f of felder) {
         const td = zelle(tr, `${v[f].urteil}: ${v[f].text}`, `urteil-${v[f].urteil.replace(' ', '-')}`);
@@ -272,8 +284,13 @@ async function stufe2() {
         if (v[f].urteil === 'falsch' && r.felder[f].sicher) zaehler[f].falschSicher++;
       }
       zelle(tr, `${Object.keys(r.lage.anker).length} (${Object.keys(r.lage.anker).join(', ')})${r.lage.lageSicher ? '' : ' – Lage unsicher'}`);
+      zelle(tr, aufloesung);
       zelle(tr, `${sek(r.zeiten.gesamtMs)} (Laden ${sek(r.zeiten.ladenMs)}, Durchgang 1 ${sek(r.zeiten.durchgang1Ms)}, Felder ${sek(r.zeiten.felderMs)})`);
       dauern.push(r.zeiten);
+      ergebnisse.push({
+        datei: s.datei, gruppeSoll: s.gruppe, zuKlein: false, lageSicher: r.lage.lageSicher, anker: Object.keys(r.lage.anker).length,
+        felder: Object.fromEntries(felder.map((f) => [f, { urteil: v[f].urteil, sicher: Boolean(r.felder[f].sicher) }])),
+      });
       // Für die Fehlersuche: nur Lagedaten und die Gruppen-Lesungen (Zeichenliste D F N Q U I 1 2)
       (window.__lage ??= {})[s.datei] = {
         winkel: Math.round(r.winkel * 1000) / 1000,
@@ -296,8 +313,19 @@ async function stufe2() {
 
   const n = soll.length;
   const mittel = (k) => dauern.reduce((a, z) => a + z[k], 0) / Math.max(1, dauern.length);
+  // Kennzahlen: Quote je Diagnosegruppe, Formular gefunden, komplett sicher + richtig
+  const proGruppe = ['DF', 'NF', 'QF'].map((g) => {
+    const e = ergebnisse.filter((x) => x.gruppeSoll === g);
+    if (!e.length) return `${g}: –`;
+    return `${g} (${e.length}): ${['datum', 'icd', 'gruppe'].map((f) => `${f} ${e.filter((x) => x.felder[f].urteil === 'richtig').length}/${e.length}`).join(', ')}`;
+  }).join(' · ');
+  const komplett = ergebnisse.filter((x) => ['datum', 'icd', 'gruppe'].every((f) => x.felder[f].urteil === 'richtig' && x.felder[f].sicher)).length;
+  const lage = ergebnisse.filter((x) => x.lageSicher).length;
+  const zuKlein = ergebnisse.filter((x) => x.zuKlein).length;
   $('zusammenfassung').textContent =
     `Fertig: ${n} Fotos aus ${ORDNER.replace('../', '')}. Trefferquote – ${felder.map((f) => `${f} ${zaehler[f].richtig}/${n} (davon sicher ${zaehler[f].richtigSicher}, falsch aber sicher ${zaehler[f].falschSicher})`).join(' · ')}. `
+    + `Je Gruppe – ${proGruppe}. Formular gefunden ${lage}/${n}${zuKlein ? `, Foto zu klein ${zuKlein}` : ''}. `
+    + `Datum, ICD und Gruppe alle sicher und richtig: ${komplett}/${n} (${Math.round((komplett / Math.max(1, n)) * 100)} %). `
     + `Mittlere Dauer ${sek(mittel('gesamtMs'))} (Durchgang 1 ${sek(mittel('durchgang1Ms'))}, Felder ${sek(mittel('felderMs'))}).`;
   $('zusammenfassung').dataset.fertig = 'ja';
   $('start').disabled = false;

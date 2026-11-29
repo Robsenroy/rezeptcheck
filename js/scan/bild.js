@@ -65,34 +65,55 @@ const DREHRICHTUNG = 1;
 // innenKasten: nur den Bereich zwischen den zwei waagerechten Kastenlinien mit dem
 //   größten Abstand lesen (Diagnosegruppe, Datum). So stört keine Beschriftung der
 //   Nachbarzeile, und die senkrechten Trennstriche gehen dann über die volle Höhe.
-export function ausschnitt(quelle, rechteck, { farbeAus = true, linien = true, innenKasten = false, vergroessern = 1.5, rand = 16 } = {}) {
+//
+// schrifthoehe (Pixel): Statt mit festem Faktor wird so skaliert, dass Ziffern und
+//   Großbuchstaben etwa diese Höhe haben – unabhängig von der Fotoauflösung. Dazu wird
+//   der Ausschnitt erst in Originalgröße vorbereitet und die Zeichenhöhe gemessen.
+//   Ist nichts messbar, gilt ersatzFaktor (sonst vergroessern).
+// Das Ergebnis-Canvas trägt den verwendeten Faktor in canvas.dataset.faktor.
+export const SCHRIFTHOEHE = 32; // Tesseract liest am besten bei etwa 30–40 Pixeln
+export function ausschnitt(quelle, rechteck, {
+  farbeAus = true, linien = true, innenKasten = false, vergroessern = 1.5, rand = 16,
+  schrifthoehe = null, ersatzFaktor = null,
+} = {}) {
   const x0 = Math.max(0, Math.floor(rechteck.x0));
   const y0 = Math.max(0, Math.floor(rechteck.y0));
   const x1 = Math.min(quelle.width, Math.ceil(rechteck.x1));
   const y1 = Math.min(quelle.height, Math.ceil(rechteck.y1));
   const b = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
-  const bz = Math.round(b * vergroessern), hz = Math.round(h * vergroessern);
 
-  // Ausschnitt vergrößert zeichnen und in Graustufen holen
-  const arbeit = neuesCanvas(bz, hz);
-  const actx = arbeit.getContext('2d', { willReadFrequently: true });
-  actx.imageSmoothingQuality = 'high';
-  actx.drawImage(quelle, x0, y0, b, h, 0, 0, bz, hz);
-  let grau = farbeAus ? ohneFormularfarbe(actx.getImageData(0, 0, bz, hz).data) : alsGrau(actx.getImageData(0, 0, bz, hz).data);
-  verwerfe(arbeit);
-  strecke(grau);
-
-  let breite = bz, hoehe = hz;
-  if (innenKasten) {
-    const innen = kastenInneres(grau, breite, hoehe);
-    if (innen) {
-      grau = grau.slice(innen.y0 * breite, innen.y1 * breite);
-      hoehe = innen.y1 - innen.y0;
+  // Ausschnitt mit Faktor zeichnen, Graustufen, Kontrast, ggf. Kasteninneres, Linien weg
+  const bereite = (faktor) => {
+    const bz = Math.max(1, Math.round(b * faktor)), hz = Math.max(1, Math.round(h * faktor));
+    const arbeit = neuesCanvas(bz, hz);
+    const actx = arbeit.getContext('2d', { willReadFrequently: true });
+    actx.imageSmoothingQuality = 'high';
+    actx.drawImage(quelle, x0, y0, b, h, 0, 0, bz, hz);
+    let grau = farbeAus ? ohneFormularfarbe(actx.getImageData(0, 0, bz, hz).data) : alsGrau(actx.getImageData(0, 0, bz, hz).data);
+    verwerfe(arbeit);
+    strecke(grau);
+    let hoehe = hz;
+    if (innenKasten) {
+      const innen = kastenInneres(grau, bz, hz);
+      if (innen) {
+        grau = grau.slice(innen.y0 * bz, innen.y1 * bz);
+        hoehe = innen.y1 - innen.y0;
+      }
     }
+    if (linien) entferneLinien(grau, bz, hoehe);
+    return { grau, breite: bz, hoehe };
+  };
+
+  let faktor = vergroessern;
+  if (schrifthoehe) {
+    const probe = bereite(1);
+    const zh = zeichenHoehe(probe.grau, probe.breite, probe.hoehe);
+    faktor = zh ? Math.min(4, Math.max(0.3, schrifthoehe / zh)) : (ersatzFaktor ?? vergroessern);
   }
-  if (linien) entferneLinien(grau, breite, hoehe);
+  const { grau, breite, hoehe } = bereite(faktor);
 
   const canvas = neuesCanvas(breite + 2 * rand, hoehe + 2 * rand);
+  canvas.dataset.faktor = faktor.toFixed(2);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -165,6 +186,44 @@ export function zeichenZusammenschieben(quelle) {
     x += b + luecke;
   }
   return { wort, zeichen: einzeln };
+}
+
+// Typische Zeichenhöhe in einem Graustufen-Ausschnitt (Pixel) oder null.
+// Zusammenhängende dunkle Flächen; Striche, Linienreste und Punkte zählen nicht.
+// Genommen wird der Median der Flächen, die mindestens halb so hoch sind wie die
+// höchsten (90. Perzentil) – das ist die Höhe von Ziffern und Großbuchstaben.
+export function zeichenHoehe(grau, breite, hoehe) {
+  const schwelle = otsu(grau);
+  const marke = new Uint8Array(breite * hoehe);
+  const hoehen = [];
+  for (let s = 0; s < breite * hoehe; s++) {
+    if (marke[s] || grau[s] >= schwelle) continue;
+    const stapel = [s];
+    marke[s] = 1;
+    let xa = breite, xb = 0, ya = hoehe, yb = 0, n = 0;
+    while (stapel.length) {
+      const p = stapel.pop();
+      const x = p % breite, y = (p / breite) | 0;
+      n++;
+      if (x < xa) xa = x; if (x > xb) xb = x; if (y < ya) ya = y; if (y > yb) yb = y;
+      for (const q of [x > 0 ? p - 1 : -1, x < breite - 1 ? p + 1 : -1, y > 0 ? p - breite : -1, y < hoehe - 1 ? p + breite : -1]) {
+        if (q >= 0 && !marke[q] && grau[q] < schwelle) { marke[q] = 1; stapel.push(q); }
+      }
+    }
+    const fb = xb - xa + 1, fh = yb - ya + 1;
+    if (fh >= 4 && n >= 8 && fh <= 0.95 * hoehe && fb <= 3 * fh) hoehen.push(fh);
+  }
+  if (hoehen.length < 2) return null;
+  hoehen.sort((a, b) => a - b);
+  const p90 = hoehen[Math.floor(0.9 * (hoehen.length - 1))];
+  const gross = hoehen.filter((x) => x >= 0.5 * p90);
+  return gross[Math.floor(gross.length / 2)];
+}
+
+// Reicht die Auflösung des Fotos? Lange Seite mindestens 2000 Pixel.
+export const MIN_LANGE_SEITE = 2000;
+export function aufloesungReicht(breite, hoehe) {
+  return Math.max(breite, hoehe) >= MIN_LANGE_SEITE;
 }
 
 // Zeilen mit langen waagerechten Linien suchen, zu Gruppen zusammenfassen und das

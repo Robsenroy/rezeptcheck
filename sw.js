@@ -9,7 +9,7 @@
 //   - Mit Internet wird immer die neueste Version geladen (z. B. neue Regeln).
 //   - Ohne Internet (oder wenn das Netz hängt) kommt die gespeicherte Version.
 
-const CACHE = 'rezeptcheck-v4';
+const CACHE = 'rezeptcheck-v5';
 const WARTEZEIT_MS = 4000;
 
 const DATEIEN = [

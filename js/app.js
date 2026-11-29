@@ -251,14 +251,19 @@ function entferneAlleScanHinweise() {
 
 // --- Neues Rezept -------------------------------------------------------------
 
-$('neu').addEventListener('click', () => {
+// Formular leeren (auch nach einem zu kleinen Foto, damit keine alten Scanwerte stehen bleiben)
+function leereFormular() {
   formular.reset();
   $('behandlungsbeginn').value = isoDatum(heuteLokal());
   ergebnisVerbergen();
-  scanZuruecksetzen();
   entferneAlleScanHinweise();
   scanModus = false;
   aktualisiereKnopf();
+}
+
+$('neu').addEventListener('click', () => {
+  leereFormular();
+  scanZuruecksetzen();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('ausstellungsdatum').focus();
 });
@@ -298,6 +303,6 @@ if ('serviceWorker' in navigator) {
 // Scan (Version 2) ist noch in Arbeit und nur mit ?scan=1 in der Adresse sichtbar.
 if (new URLSearchParams(location.search).get('scan') === '1') {
   $('scan-bereich').hidden = false;
-  richteScanEin(uebernehmeScan);
+  richteScanEin(uebernehmeScan, leereFormular);
 }
 start();

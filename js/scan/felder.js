@@ -101,8 +101,6 @@ export const MODELL = {
     heilmittel: { varianten: ['heilmittel'], x: 7.5, y: 55.4 },
     behandlungsbedarf: { varianten: ['behandlungsbedarf'], x: 23.9, y: 78.8 },
   },
-  // Anker, die auf dem Formular nur einmal vorkommen: damit wird zuerst grob ausgerichtet
-  eindeutig: ['titel', 'datum', 'behandlungsrelevante', 'icd', 'code', 'behandlungsbedarf'],
   felder: {
     datum: { x0: 45.5, y0: 28.6, x1: 63.5, y1: 31.8 },     // Ausstellungsdatum unter „Datum“
     icd: { x0: 4.5, y0: 34.9, x1: 24.0, y1: 42.0 },        // bis zu zwei Codes unter „ICD-10 - Code“
@@ -131,44 +129,84 @@ function passeAn(paare, gewicht = () => 1) {
 
 const abbilden = (t, x, y) => ({ x: t.x.s * x + t.x.d, y: t.y.s * y + t.y.d });
 
-// Findet die Beschriftungen, richtet das Modell aus und liefert die Feldbereiche
-// in Prozent des Bildes. Ergebnis:
-//   { anker: { name: {x, y, rest} }, bereiche: { feld: {x0,y0,x1,y1} }, lageSicher, hinweis }
-export function bestimmeLage(worte, breite, hoehe) {
-  const pct = (w) => ({ x: (w.x0 / breite) * 100, y: (w.y0 / hoehe) * 100, w });
-  const kandidaten = {};
-  for (const [name, a] of Object.entries(MODELL.anker)) {
-    kandidaten[name] = worte.filter((w) => passtZu(w.text, a.varianten)).map(pct);
-  }
+// Grenzen für eine plausible Lage: Maßstab je Achse und Verhältnis der Achsen
+const MASSSTAB = { min: 0.5, max: 1.8, verhaeltnis: 1.5 };
+const PASST_PROZENT = 3; // Anker gilt als passend, wenn er höchstens 3 % neben der Vorhersage liegt
 
-  // 1. Grob: eindeutige Anker (bei mehreren Treffern den mit der besten Erkennung)
-  let paare = [];
-  for (const name of MODELL.eindeutig) {
-    const k = kandidaten[name];
-    if (!k.length) continue;
-    const bester = k.reduce((a, b) => (b.w.konfidenz > a.w.konfidenz ? b : a));
-    paare.push({ name, mx: MODELL.anker[name].x, my: MODELL.anker[name].y, bx: bester.x, by: bester.y });
-  }
-  let t = passeAn(paare);
-
-  // 2. Alle Anker: jeweils den Treffer nehmen, der der Vorhersage am nächsten liegt
-  paare = [];
+// Jedem Anker den nächstgelegenen, noch freien Treffer zuordnen (höchstens 3 % daneben).
+// Jedes Wort wird nur einmal verwendet (z. B. „Leitsymptomatik“ kommt zweimal vor).
+function ordneZu(t, kandidaten) {
+  const moeglich = [];
   for (const [name, a] of Object.entries(MODELL.anker)) {
     const soll = abbilden(t, a.x, a.y);
-    let bester = null, bestAbstand = Infinity;
     for (const k of kandidaten[name]) {
       const d = Math.hypot(k.x - soll.x, k.y - soll.y);
-      if (d < bestAbstand) { bestAbstand = d; bester = k; }
+      if (d < PASST_PROZENT) moeglich.push({ name, mx: a.x, my: a.y, bx: k.x, by: k.y, unten: k.unten, w: k.w, d });
     }
-    if (bester && bestAbstand < 8) paare.push({ name, mx: a.x, my: a.y, bx: bester.x, by: bester.y });
   }
-  // 3. Ausreißer (mehr als 3 % daneben) entfernen und neu anpassen
-  t = passeAn(paare);
-  paare = paare.filter((p) => {
-    const v = abbilden(t, p.mx, p.my);
-    return Math.hypot(v.x - p.bx, v.y - p.by) < 3;
-  });
-  t = passeAn(paare);
+  moeglich.sort((p, q) => p.d - q.d);
+  const paare = [], namen = new Set(), woerter = new Set();
+  for (const p of moeglich) {
+    if (namen.has(p.name) || woerter.has(p.w)) continue;
+    namen.add(p.name); woerter.add(p.w); paare.push(p);
+  }
+  return paare;
+}
+
+function plausibel(t) {
+  const sx = t.x.s, sy = t.y.s;
+  return sx >= MASSSTAB.min && sx <= MASSSTAB.max && sy >= MASSSTAB.min && sy <= MASSSTAB.max
+    && Math.max(sx / sy, sy / sx) <= MASSSTAB.verhaeltnis;
+}
+
+// Findet die Beschriftungen, richtet das Modell aus und liefert die Feldbereiche
+// in Prozent des Bildes. Ergebnis:
+//   { anker: { name: {x, y, unten, rest} }, bereiche: { feld: {x0,y0,x1,y1} }, lageSicher, hinweis }
+//
+// Ausrichten: Jedes Paar von Treffern zweier verschiedener Beschriftungen ergibt einen
+// Vorschlag (Maßstab + Verschiebung je Achse). Genommen wird der Vorschlag, zu dem die
+// meisten Beschriftungen passen. So reicht es, wenn irgendwelche Beschriftungen gelesen
+// werden – auch solche, die auf dem Formular mehrfach vorkommen.
+export function bestimmeLage(worte, breite, hoehe) {
+  const pct = (w) => ({ x: (w.x0 / breite) * 100, y: (w.y0 / hoehe) * 100, unten: (w.y1 / hoehe) * 100, w });
+  const kandidaten = {};
+  const alle = [];
+  for (const [name, a] of Object.entries(MODELL.anker)) {
+    kandidaten[name] = worte.filter((w) => passtZu(w.text, a.varianten)).map(pct);
+    for (const k of kandidaten[name]) alle.push({ name, mx: a.x, my: a.y, ...k });
+  }
+
+  let paare = [];
+  let besteGuete = -Infinity;
+  for (let i = 0; i < alle.length; i++) {
+    for (let j = i + 1; j < alle.length; j++) {
+      const p = alle[i], q = alle[j];
+      if (p.name === q.name || p.w === q.w) continue;
+      const dmx = q.mx - p.mx, dmy = q.my - p.my;
+      if (Math.abs(dmx) < 8 || Math.abs(dmy) < 8) continue; // zu nah beieinander für einen Maßstab
+      const sx = (q.x - p.x) / dmx, sy = (q.y - p.y) / dmy;
+      const t = { x: { s: sx, d: p.x - sx * p.mx }, y: { s: sy, d: p.y - sy * p.my } };
+      if (!plausibel(t)) continue;
+      const passend = ordneZu(t, kandidaten);
+      // Mehr passende Beschriftungen gewinnen; bei Gleichstand die genauere Lage
+      const guete = passend.length - passend.reduce((s, x) => s + x.d, 0) / (PASST_PROZENT * (passend.length + 1));
+      if (guete > besteGuete) { besteGuete = guete; paare = passend; }
+    }
+  }
+
+  let t;
+  if (paare.length >= 2) {
+    // Mit allen passenden Beschriftungen neu anpassen, noch einmal zuordnen, fertig anpassen
+    t = passeAn(paare);
+    const neu = ordneZu(t, kandidaten);
+    if (neu.length >= paare.length) paare = neu;
+    t = passeAn(paare);
+  } else {
+    // Höchstens eine Beschriftung: nur verschieben (Lage bleibt unsicher)
+    const einzel = alle.reduce((a, b) => (!a || b.w.konfidenz > a.w.konfidenz ? b : a), null);
+    paare = einzel ? [{ name: einzel.name, mx: einzel.mx, my: einzel.my, bx: einzel.x, by: einzel.y, unten: einzel.unten }] : [];
+    t = passeAn(paare);
+  }
 
   // 4. Je Feld: Anker in der Nähe zählen stärker (Handyfotos sind nie ganz plan)
   const bereiche = {};
@@ -184,7 +222,7 @@ export function bestimmeLage(worte, breite, hoehe) {
   const anker = {};
   for (const p of paare) {
     const v = abbilden(t, p.mx, p.my);
-    anker[p.name] = { x: p.bx, y: p.by, rest: Math.hypot(v.x - p.bx, v.y - p.by) };
+    anker[p.name] = { x: p.bx, y: p.by, unten: p.unten, rest: Math.hypot(v.x - p.bx, v.y - p.by) };
   }
   const lageSicher = paare.length >= 3;
   return {
@@ -253,24 +291,99 @@ export function waehleKonsens(kandidaten) {
   return { wert, sicher: !einzeln, grund: einzeln ? einzeln.grund : '' };
 }
 
-// Diagnosegruppe: sicher nur, wenn alle exakten Treffer übereinstimmen
-export function waehleEindeutig(kandidaten) {
-  const exakt = [...new Set(kandidaten.filter((k) => k.sicher).map((k) => k.wert))];
-  if (exakt.length === 1) return kandidaten.find((k) => k.sicher);
-  if (exakt.length > 1) return { wert: '', sicher: false, grund: `widersprüchlich gelesen: ${exakt.join(' / ')}` };
-  return kandidaten[0] ?? { wert: '', sicher: false, grund: 'nichts gelesen' };
+// Diagnosegruppe: Entscheidend ist der erste Buchstabe (D, N, Q – alle Gruppen enden auf F).
+// Sicher nur, wenn mindestens zwei Lesungen denselben ersten Buchstaben ergeben und keine
+// Lesung einen anderen. Eine einzelne Lesung ist nie sicher, auch nicht „DF“ exakt.
+export function waehleGruppe(kandidaten) {
+  const mit = kandidaten.filter((k) => k.buchstabe);
+  if (!mit.length) return kandidaten.find((k) => k.grund) ?? { wert: '', sicher: false, grund: 'nichts gelesen' };
+  const buchstaben = [...new Set(mit.map((k) => k.buchstabe))];
+  if (buchstaben.length > 1) {
+    return { wert: '', sicher: false, grund: `widersprüchlich gelesen: ${buchstaben.map((b) => `${b}F`).join(' / ')}` };
+  }
+  const wert = `${buchstaben[0]}F`;
+  if (mit.length < 2) return { wert, sicher: false, grund: 'nur einmal gelesen – bitte prüfen' };
+  return { wert, sicher: true, grund: '' };
 }
 
 // Der Scan erkennt nur die Gruppen, die die App prüft. UI1/UI2 wählt die
 // Rezeption von Hand (die App prüft sie nicht, siehe regeln.json "geprueft").
 export const GRUPPEN = ['DF', 'NF', 'QF'];
 
-// ICD-Codes aus gelesenem Text (bis zu zwei Codefelder, ggf. mit †, *, Kennzeichen).
-// Sicher nur, wenn alles Gelesene als Code verstanden wurde.
+// --- ICD: gedruckte Beschriftung und erstes Zeichen ---------------------------------
+
+// Die Beschriftung „ICD-10 - Code“ steht über den Codes und landet oft in der ersten
+// gelesenen Zeile, meist verstümmelt („ICD10C“, „IUU1UGO“, „16D10C“, „IC D10“). Entfernt
+// werden dort nur Wörter, die wie die Beschriftung beginnen: I, 1 oder | und danach ein
+// Buchstabe (oder „D1“ wie in „ICD-10“), nichts in Code-Form. So bleibt ein echter Code
+// wie „I70.24“ oder „I7024“ stehen.
+const CODE_FORM = /[A-Z0-9]\d{2}[.,]\d/;
+function siehtAusWieBeschriftung(wort) {
+  if (CODE_FORM.test(wort)) return false;
+  if (/^C[O0]D?E?$/.test(wort)) return true; // „Code“
+  return /^[I1|]/.test(wort) && wort.length >= 2 && (/^.[A-Z]/.test(wort) || /D1/.test(wort));
+}
+export function entferneIcdBeschriftung(text) {
+  const zeilen = String(text ?? '').toUpperCase().split(/\n/);
+  const i = zeilen.findIndex((z) => z.trim());
+  if (i < 0) return { text: '', entfernt: 0 };
+  const woerter = zeilen[i].trim().split(/\s+/);
+  let n = 0;
+  while (n < woerter.length && siehtAusWieBeschriftung(woerter[n])) {
+    n++;
+    // „IC D10“: Rest von „ICD-10“ direkt dahinter ist kein Code
+    if (n < woerter.length && /^D?1[O0][A-Z]*$/.test(woerter[n])) n++;
+  }
+  zeilen[i] = woerter.slice(n).join(' ');
+  return { text: zeilen.join('\n'), entfernt: n };
+}
+
+// Erstes Zeichen eines Codes ist immer ein Buchstabe. Typische Verwechslungen an
+// Stelle 1 werden korrigiert, wenn danach die Code-Form folgt (z. B. „663.2“ -> G63.2).
+// Nur für den Scan; solche Codes bleiben unsicher.
+const ERSTES_ZEICHEN = { 6: 'G', 0: 'O', 1: 'I', 5: 'S', 8: 'B' };
+export function korrigiereErstesZeichen(text) {
+  const korrekturen = [];
+  const neu = String(text ?? '').replace(/(^|[^A-Z0-9.,])([01568])(\d{2}[.,]\d{1,2})(?!\d)/g, (_, vor, ziffer, rest) => {
+    korrekturen.push(`erstes Zeichen „${ziffer}“ als „${ERSTES_ZEICHEN[ziffer]}“ gelesen`);
+    return `${vor}${ERSTES_ZEICHEN[ziffer]}${rest}`;
+  });
+  return { text: neu, korrekturen };
+}
+
+// ICD: sicher nur, wenn mindestens zwei saubere Lesungen dieselbe Code-Menge ergeben
+// und keine Lesung eine andere Code-Menge liefert. Grund: Ein Ziffernfehler
+// (E14.74 -> E12.74) ergibt oft ebenfalls einen gültigen Code.
+export function waehleIcdKonsens(kandidaten) {
+  const mitCodes = kandidaten.filter((k) => k.codes?.length);
+  if (!mitCodes.length) return kandidaten.find((k) => k.grund) ?? { wert: '', codes: [], sicher: false, grund: 'kein ICD-Code erkannt' };
+  const schluessel = (k) => [...new Set(k.codes)].sort().join(' ');
+  const gruppen = new Map();
+  for (const k of mitCodes) gruppen.set(schluessel(k), [...(gruppen.get(schluessel(k)) ?? []), k]);
+  // Häufigste Code-Menge; bei Gleichstand die mit den meisten Codes
+  const [, liste] = [...gruppen.entries()].sort((a, b) => b[1].length - a[1].length || b[1][0].codes.length - a[1][0].codes.length)[0];
+  const vertreter = liste.find((k) => k.sicher) ?? liste[0];
+  if (gruppen.size > 1) {
+    return { ...vertreter, sicher: false, grund: `unterschiedlich gelesen (${gruppen.size} Varianten) – bitte prüfen` };
+  }
+  const sauber = liste.filter((k) => k.sicher).length;
+  if (sauber >= 2) return { ...vertreter, sicher: true, grund: '' };
+  return {
+    ...vertreter,
+    sicher: false,
+    grund: vertreter.grund || (liste.length < 2 ? 'nur einmal gelesen – bitte prüfen' : 'nur einmal sauber gelesen – bitte prüfen'),
+  };
+}
+
+// ICD-Codes aus einer Lesung (bis zu zwei Codefelder, ggf. mit †, *, Kennzeichen).
+// „sicher“ heißt hier: Lesung ist sauber – alles Gelesene wurde als Code verstanden.
+// Ob das Feld sicher ist, entscheidet waehleIcdKonsens über mehrere Lesungen.
 export function deuteIcd(text) {
-  const z = zerlegeIcdText(text);
+  const ohne = entferneIcdBeschriftung(text);
+  const korr = korrigiereErstesZeichen(ohne.text);
+  const z = zerlegeIcdText(korr.text);
   const codes = [...z.funde];
-  const gruende = [];
+  const gruende = [...korr.korrekturen];
   // "E1474" (Punkt nicht erkannt) -> "E14.74", aber unsicher
   for (const roh of z.ungueltig) {
     const m = roh.replace(/\s/g, '').match(/^([A-Z])(\d{2})(\d{1,2})([†+*!]*)$/);
@@ -295,9 +408,12 @@ export function deuteKlartext(text, konfidenz) {
   return { wert, sicher, grund: sicher ? '' : `Erkennung unsicher (${Math.round(konfidenz ?? 0)} %)` };
 }
 
-// Diagnosegruppe: nur ein exakter Treffer ist sicher.
+// Diagnosegruppe aus einer Lesung. „buchstabe“ = erster Buchstabe D/N/Q, wenn danach
+// höchstens ein F folgt. „sicher“ heißt hier nur: exakt DF/NF/QF gelesen.
+// Ob das Feld sicher ist, entscheidet waehleGruppe über mehrere Lesungen.
 export function deuteGruppe(text) {
   const t = String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (GRUPPEN.includes(t)) return { wert: t, sicher: true, grund: '' };
-  return { wert: '', sicher: false, grund: t ? `gelesen: „${t}“ – keine gültige Diagnosegruppe` : 'nichts gelesen' };
+  if (GRUPPEN.includes(t)) return { wert: t, buchstabe: t[0], sicher: true, grund: '' };
+  if (/^[DNQ]$/.test(t)) return { wert: `${t}F`, buchstabe: t, sicher: false, grund: 'nur erster Buchstabe gelesen' };
+  return { wert: '', buchstabe: '', sicher: false, grund: t ? `gelesen: „${t}“ – keine gültige Diagnosegruppe` : 'nichts gelesen' };
 }

@@ -1,23 +1,40 @@
-// Ablauf eines Scans (Stufe 2):
-//   1. Foto in voller Auflösung laden (nur Arbeitsspeicher)
+// Ablauf eines Scans:
+//   1. Foto in voller Auflösung laden (nur Arbeitsspeicher); zu kleine Fotos ablehnen
 //   2. Durchgang 1: verkleinerte Graustufen-Kopie lesen -> Wörter, Positionen, Drehwinkel
 //   3. Formularbeschriftungen finden, Feldbereiche bestimmen
-//   4. Jedes Feld einzeln aus dem Farbfoto in voller Auflösung ausschneiden
-//      (Formularfarbe aus, Kästchenlinien weg) und mit eigener Zeichenliste lesen
+//   4. Jedes Feld einzeln aus dem Farbfoto in voller Auflösung ausschneiden, auf eine
+//      feste Schrifthöhe bringen (Formularfarbe aus, Kästchenlinien weg) und mit eigener
+//      Zeichenliste mehrfach lesen; sicher nur bei übereinstimmenden Lesungen
 //   5. Alle Bilder verwerfen, Worker beenden
-// Ergebnis: { felder: { datum, icd, gruppe, klartext }, zeiten, lage, rohtext, feldtexte }
+// Ergebnis: { felder: { datum, icd, gruppe, klartext }, bild, zeiten, lage, rohtext, feldtexte }
+//   oder bei zu kleinem Foto: { zuKlein: true, bild: { breite, hoehe }, felder: null }
 
-import { ladeFoto, verkleinereGrau, drehe, ausschnitt, zeichenZusammenschieben, verwerfe, LANGE_SEITE } from './bild.js';
+import {
+  ladeFoto, verkleinereGrau, drehe, ausschnitt, zeichenZusammenschieben, verwerfe,
+  LANGE_SEITE, SCHRIFTHOEHE, aufloesungReicht,
+} from './bild.js';
 import { oeffneErkennung } from './ocr.js';
 import {
   worteAus, bestimmeLage, textImBereich, deuteDatum, deuteIcd, deuteGruppe, deuteKlartext,
-  waehleKonsens, waehleEindeutig,
+  waehleKonsens, waehleGruppe, waehleIcdKonsens,
 } from './felder.js';
 
 const ZEICHEN = {
-  datum: '0123456789.',
   icd: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.*†+',
   gruppe: 'DFNQ',   // nur DF, NF, QF; UI1/UI2 werden nicht gescannt
+};
+
+// Lese-Varianten je Feld: zwei deutlich verschiedene Ausschnitte, damit die zwei
+// Lesungen nicht denselben Fehler machen (Kopien ohne farbigen Vordruck sehen mit
+// „Farbe aus“ und „Farbe an“ fast gleich aus). Schrifthöhe in Pixeln für Ziffern und
+// Großbuchstaben. Gewählt am 29.11.2026 über alle Entwicklungsfotos (Runde 1, R2G),
+// je Feld ein fester Wert – nicht pro Foto:
+//   ICD: 32 px las am besten (24 von 30 richtig, keine saubere Falschlesung), 48 px knapp dahinter
+//   Datum: 48–64 px; bei 32 px las der Datumsausschnitt nichts mehr
+const SCHRIFT = {
+  datum: [{ farbeAus: true, schrifthoehe: 64, linien: true }, { farbeAus: false, schrifthoehe: 48, linien: false }],
+  icd: [{ farbeAus: true, schrifthoehe: SCHRIFTHOEHE }, { farbeAus: false, schrifthoehe: 48 }],
+  gruppe: [{ farbeAus: true, schrifthoehe: SCHRIFTHOEHE }, { farbeAus: false, schrifthoehe: 48 }],
 };
 
 // Bereich in Prozent -> Pixel im vollen Bild, mit etwas Zugabe ringsum
@@ -26,6 +43,27 @@ function inPixel(b, breite, hoehe, zugabe = 0.6) {
     x0: ((b.x0 - zugabe) / 100) * breite, y0: ((b.y0 - zugabe) / 100) * hoehe,
     x1: ((b.x1 + zugabe) / 100) * breite, y1: ((b.y1 + zugabe) / 100) * hoehe,
   };
+}
+
+// ICD-Bereich: oben erst unterhalb der gedruckten Beschriftung „ICD-10 - Code“ beginnen,
+// wenn sie im ersten Durchgang gefunden wurde (Unterkante + 0,3 % Abstand).
+function icdBereich(lage) {
+  const b = { ...lage.bereiche.icd };
+  const unten = ['icd', 'code'].map((n) => lage.anker[n]?.unten).filter((v) => v != null);
+  const grenze = Math.max(...unten) + 0.3;
+  // nur wenn darunter noch genug Platz für zwei Codezeilen bleibt (sonst ist der Fund fraglich)
+  if (unten.length && grenze < b.y1 - 2) b.y0 = Math.max(b.y0 - 0.6, grenze) + 0.6; // + Zugabe, die inPixel wieder abzieht
+  return b;
+}
+
+// Typische Wortgröße aus Durchgang 1 -> Ersatz-Faktor für die Schrifthöhe, falls
+// im Ausschnitt keine Zeichen messbar sind. Wortkästen sind etwa 1,3-mal so hoch
+// wie Ziffern/Großbuchstaben (Unterlängen).
+function ersatzFaktor(worte, kleinFaktor) {
+  const h = worte.filter((w) => w.konfidenz >= 60).map((w) => w.y1 - w.y0).sort((a, b) => a - b);
+  if (!h.length) return null;
+  const zeichenVoll = h[Math.floor(h.length / 2)] / 1.3 / kleinFaktor;
+  return zeichenVoll > 0 ? Math.min(4, Math.max(0.3, SCHRIFTHOEHE / zeichenVoll)) : null;
 }
 
 export async function scanneRezept(datei, { heute, fortschritt = () => {}, einstellungen = {} } = {}) {
@@ -38,7 +76,12 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     fortschritt('Foto wird vorbereitet', 0);
     const voll = await ladeFoto(datei);
     bilder.push(voll);
-    const { canvas: klein } = verkleinereGrau(voll, einstellungen.seite ?? LANGE_SEITE);
+    const bild = { breite: voll.width, hoehe: voll.height };
+    if (!aufloesungReicht(voll.width, voll.height)) {
+      zeiten.gesamtMs = performance.now() - t0;
+      return { zuKlein: true, bild, felder: null, zeiten };
+    }
+    const { canvas: klein, faktor: kleinFaktor } = verkleinereGrau(voll, einstellungen.seite ?? LANGE_SEITE);
     bilder.push(klein);
     zeiten.vorbereitenMs = performance.now() - t0;
 
@@ -50,6 +93,8 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     zeiten.durchgang1Ms = d1.dauerMs;
     const worte = worteAus(d1.bloecke);
     const lage = bestimmeLage(worte, klein.width, klein.height);
+    const ersatz = ersatzFaktor(worte, kleinFaktor);
+    const imBereich = (b) => textImBereich(worte, b, klein.width, klein.height);
 
     // Volles Bild genauso drehen wie Tesseract im ersten Durchgang
     const gerade = drehe(voll, d1.winkel);
@@ -60,64 +105,72 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     const W = gerade.width, H = gerade.height;
     const feldtexte = {};
 
-    async function liesFeld(name, opt) {
+    // Feld in mehreren Varianten ausschneiden und lesen. Varianten unterscheiden sich in
+    // Formularfarbe (aus/an) und Schrifthöhe – auf Kopien ohne farbigen Vordruck sind
+    // „Farbe aus“ und „Farbe an“ fast dasselbe Bild; mit anderer Schrifthöhe sind die
+    // Lesungen unabhängiger und machen seltener denselben Fehler.
+    async function liesFeld(name, bereich, opt) {
       const versuche = [];
-      for (const farbeAus of opt.farbeVarianten ?? [true, false]) {
-        const bild = ausschnitt(gerade, inPixel(lage.bereiche[name], W, H, opt.zugabe), {
-          farbeAus, linien: opt.linien ?? true, innenKasten: opt.innenKasten ?? false,
+      for (const v of opt.varianten) {
+        const bild = ausschnitt(gerade, inPixel(bereich, W, H, opt.zugabe), {
+          farbeAus: v.farbeAus, linien: v.linien ?? opt.linien ?? true, innenKasten: opt.innenKasten ?? false,
+          schrifthoehe: v.schrifthoehe ?? null, ersatzFaktor: ersatz,
         });
         const r = await erkennung.lies(bild, { psm: opt.psm, zeichen: opt.zeichen ?? '', woerter: false });
+        versuche.push({ farbeAus: v.farbeAus, faktor: bild.dataset.faktor, text: r.text.trim(), konfidenz: r.konfidenz });
         verwerfe(bild);
-        versuche.push({ farbeAus, text: r.text.trim(), konfidenz: r.konfidenz });
-        if (opt.genugWenn?.(r.text)) break;
       }
       feldtexte[name] = versuche;
       return versuche;
     }
 
-    // Datum: Ausschnitt; zusätzlich was Durchgang 1 im selben Bereich gelesen hat
-    // Datum: immer dreimal lesen (Ausschnitt mit/ohne Formularfarbe, Durchgang 1);
-    // sicher nur bei Übereinstimmung von mindestens zwei Lesungen ohne Widerspruch
-    // PSM 8 (ein Wort): PSM 7 hat bei test8 den Tag mit 0 % Konfidenz falsch gelesen.
+    // Datum: dreimal lesen (zwei Ausschnitt-Varianten, Durchgang 1); sicher nur bei
+    // Übereinstimmung von mindestens zwei Lesungen ohne Widerspruch.
+    // PSM 6 (Textblock) ohne Zeichenliste: PSM 8 („ein Wort“) scheiterte, sobald noch
+    // etwas anderes im Ausschnitt stand (29.11.2026: 22 statt 5–7 von 30 richtig).
     // Lesungen unter 20 % Konfidenz zählen nicht mit.
-    const vDatum = await liesFeld('datum', { psm: '8', zeichen: ZEICHEN.datum });
+    const vDatum = await liesFeld('datum', lage.bereiche.datum, { psm: '6', zeichen: '', varianten: SCHRIFT.datum });
+    const d1Datum = imBereich(lage.bereiche.datum);
+    vDatum.push({ art: 'durchgang1', text: d1Datum });
     const datum = waehleKonsens([
-      ...vDatum.filter((v) => (v.konfidenz ?? 0) >= 20).map((v) => deuteDatum(v.text, heute)),
-      deuteDatum(textImBereich(worte, lage.bereiche.datum, klein.width, klein.height), heute),
+      ...vDatum.filter((v) => !v.art && (v.konfidenz ?? 0) >= 20).map((v) => deuteDatum(v.text, heute)),
+      deuteDatum(d1Datum, heute),
     ]);
 
-    const vIcd = await liesFeld('icd', { psm: '6', zeichen: ZEICHEN.icd, genugWenn: (t) => deuteIcd(t).sicher });
-    const icd = waehle(vIcd.map((v) => deuteIcd(v.text)), (a, b) => b.codes.length - a.codes.length);
+    // ICD: dreimal lesen (Ausschnitt mit/ohne Formularfarbe, Durchgang 1); sicher nur,
+    // wenn mindestens zwei saubere Lesungen dieselben Codes ergeben und keine andere.
+    const bIcd = icdBereich(lage);
+    const vIcd = await liesFeld('icd', bIcd, { psm: '6', zeichen: ZEICHEN.icd, varianten: SCHRIFT.icd });
+    const d1Icd = imBereich(bIcd);
+    const icd = waehleIcdKonsens([
+      ...vIcd.map((v) => deuteIcd(v.text)),
+      deuteIcd(d1Icd),
+    ]);
+    vIcd.push({ art: 'durchgang1', text: d1Icd });
 
-    // Gruppe: Kasteninneres; Zeichen zusammenschieben (ein Zeichen pro Kästchen),
-    // als Wort lesen, sonst Zeichen einzeln. Sicher nur bei übereinstimmenden exakten Treffern.
+    // Gruppe: Kasteninneres auf feste Schrifthöhe; Zeichen zusammenschieben (ein Zeichen
+    // pro Kästchen), als Wort lesen und das erste Zeichen einzeln. Sicher nur, wenn
+    // mindestens zwei Lesungen denselben ersten Buchstaben ergeben und keine einen anderen.
     const gruppenLesungen = [];
-    for (const farbeAus of [true, false]) {
-      const kasten = ausschnitt(gerade, inPixel(lage.bereiche.gruppe, W, H), { farbeAus, linien: true, innenKasten: true });
+    for (const { farbeAus, schrifthoehe } of SCHRIFT.gruppe) {
+      const kasten = ausschnitt(gerade, inPixel(lage.bereiche.gruppe, W, H), {
+        farbeAus, linien: true, innenKasten: true, schrifthoehe, ersatzFaktor: ersatz,
+      });
       const z = zeichenZusammenschieben(kasten);
       verwerfe(kasten);
       if (!z) { gruppenLesungen.push({ art: 'kasten', farbeAus, text: '' }); continue; }
       const alsWort = await erkennung.lies(z.wort, { psm: '8', zeichen: ZEICHEN.gruppe, woerter: false });
       gruppenLesungen.push({ art: 'wort', farbeAus, text: alsWort.text.trim(), konfidenz: alsWort.konfidenz });
-      if (!deuteGruppe(alsWort.text).sicher) {
-        let einzeln = '';
-        for (const c of z.zeichen) {
-          const r = await erkennung.lies(c, { psm: '10', zeichen: ZEICHEN.gruppe, woerter: false });
-          einzeln += r.text.trim();
-        }
-        gruppenLesungen.push({ art: 'einzeln', farbeAus, text: einzeln });
-      }
+      const erstes = await erkennung.lies(z.zeichen[0], { psm: '10', zeichen: ZEICHEN.gruppe, woerter: false });
+      gruppenLesungen.push({ art: 'erstes', farbeAus, text: erstes.text.trim().slice(0, 1), konfidenz: erstes.konfidenz });
       verwerfe(z.wort);
       z.zeichen.forEach(verwerfe);
-      if (gruppenLesungen.some((l) => deuteGruppe(l.text).sicher)) break;
     }
+    gruppenLesungen.push({ art: 'durchgang1', text: imBereich(lage.bereiche.gruppe) });
     feldtexte.gruppe = gruppenLesungen;
-    const gruppe = waehleEindeutig([
-      ...gruppenLesungen.map((l) => deuteGruppe(l.text)),
-      deuteGruppe(textImBereich(worte, lage.bereiche.gruppe, klein.width, klein.height)),
-    ]);
+    const gruppe = waehleGruppe(gruppenLesungen.map((l) => deuteGruppe(l.text)));
 
-    const vKlar = await liesFeld('klartext', { psm: '6', linien: true, farbeVarianten: [true] });
+    const vKlar = await liesFeld('klartext', lage.bereiche.klartext, { psm: '6', linien: true, varianten: [{ farbeAus: true }] });
     const klartext = deuteKlartext(vKlar[0].text, vKlar[0].konfidenz);
 
     zeiten.felderMs = performance.now() - tf;
@@ -130,16 +183,9 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
         if (f.sicher) { f.sicher = false; f.grund = lage.hinweis; }
       }
     }
-    return { felder, zeiten, lage, winkel: d1.winkel, rohtext: d1.text, feldtexte };
+    return { felder, bild, zeiten, lage, winkel: d1.winkel, rohtext: d1.text, feldtexte };
   } finally {
     if (erkennung) await erkennung.beende();
     for (const b of bilder) verwerfe(b);
   }
 }
-
-// Erster sicherer Kandidat, sonst der erste mit Wert, sonst der erste
-function waehle(kandidaten, sortierung) {
-  const liste = sortierung ? [...kandidaten].sort(sortierung) : kandidaten;
-  return liste.find((k) => k.sicher) ?? liste.find((k) => k.wert) ?? liste[0];
-}
-
