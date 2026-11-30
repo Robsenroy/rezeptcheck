@@ -249,6 +249,14 @@ async function stufe2() {
   $('rohtexte').replaceChildren();
   delete $('zusammenfassung').dataset.fertig;
 
+  const messungModul = await import('./scan-messung.js');
+  // Schattenleser nur mit ?schatten=1 (verdoppelt die Laufzeit)
+  const SCHATTEN = PARAM.get('schatten') === '1';
+  const schattenModul = SCHATTEN ? await import('./schattenleser.js') : null;
+  const schatten = [];
+  const obergrenze = [];
+  const { codesAusText: codesAus } = await import('../js/icdPruefung.js');
+  const messungen = { icd: [], datum: [] };
   const soll = leseSollwerte(await (await fetch(`${ORDNER}sollwerte.txt`, { cache: 'no-store' })).text());
   const felder = ['datum', 'icd', 'gruppe', 'klartext'];
   const zaehler = Object.fromEntries(felder.map((f) => [f, { richtig: 0, falschSicher: 0, richtigSicher: 0 }]));
@@ -273,9 +281,18 @@ async function stufe2() {
         zelle(tr, `${aufloesung} – zu klein`);
         zelle(tr, '–');
         ergebnisse.push({ datei: s.datei, gruppeSoll: s.gruppe, zuKlein: true, lageSicher: false, felder: Object.fromEntries(felder.map((f) => [f, { urteil: 'nicht gefunden', sicher: false }])) });
+        messungen.icd.push(null);
+        messungen.datum.push(null);
         continue;
       }
       const v = vergleiche(s, r.felder);
+      // Messung je Leser (nur Zähler, keine Werte)
+      messungen.icd.push(messungModul.messeFeld('icd', messungModul.icdLesungen(r.feldtexte.icd),
+        messungModul.schluesselIcd(codesAus(s.icd).map((c) => c.code)), r.felder.icd, r.lage.lageSicher));
+      messungen.datum.push(messungModul.messeFeld('datum', messungModul.datumLesungen(r.feldtexte.datum, heuteLokal()),
+        sollDatum(s.datum) || null, r.felder.datum, r.lage.lageSicher));
+      obergrenze.push(messeObergrenze(s, r, v, messungModul, codesAus, heuteLokal()));
+      if (SCHATTEN) schatten.push(await messeSchatten(blob, s, r, messungModul, schattenModul, codesAus, heuteLokal()));
       for (const f of felder) {
         const td = zelle(tr, `${v[f].urteil}: ${v[f].text}`, `urteil-${v[f].urteil.replace(' ', '-')}`);
         td.dataset.feld = f;
@@ -308,8 +325,24 @@ async function stufe2() {
       $('rohtexte').append(det);
     } catch (e) {
       zelle(tr, `Fehler: ${e.message ?? e}`, 'abweichung');
+      while (messungen.icd.length < i + 1) messungen.icd.push(null);
+      while (messungen.datum.length < i + 1) messungen.datum.push(null);
     }
   }
+
+  // Messung je Leser: nur Zähler und Lesernamen
+  const ordnerName = UNTERORDNER || 'Runde 1';
+  window.__messung = {
+    ordner: ordnerName,
+    icd: messungModul.fasseZusammen(messungen.icd, messungModul.LESER.icd),
+    datum: messungModul.fasseZusammen(messungen.datum, messungModul.LESER.datum),
+  };
+  $('messung').textContent = [
+    messungModul.alsText(`ICD (${ordnerName})`, window.__messung.icd),
+    messungModul.alsText(`Datum (${ordnerName})`, window.__messung.datum),
+    obergrenzeText(ordnerName, obergrenze, soll.length, messungModul),
+    ...(SCHATTEN ? [schattenText(ordnerName, schatten, messungModul)] : []),
+  ].join('\n\n');
 
   const n = soll.length;
   const mittel = (k) => dauern.reduce((a, z) => a + z[k], 0) / Math.max(1, dauern.length);
@@ -329,6 +362,137 @@ async function stufe2() {
     + `Mittlere Dauer ${sek(mittel('gesamtMs'))} (Durchgang 1 ${sek(mittel('durchgang1Ms'))}, Felder ${sek(mittel('felderMs'))}).`;
   $('zusammenfassung').dataset.fertig = 'ja';
   $('start').disabled = false;
+}
+
+// --- Obergrenzen ohne neue Erkennung (nur Zähler) ----------------------------------------
+// Dieselben Lesungen anders bewertet:
+//   ICD  b2:       „erstes Zeichen korrigiert“ zählt nicht mehr als unsauber
+//   Datum schwelle: 64-/48-px-Lesungen unter 20 % Konfidenz zählen mit
+// Komplett = Datum, ICD und Gruppe sicher und richtig (Gruppe wie heute).
+function messeObergrenze(s, r, v, M, codesAus, heute) {
+  const lage = r.lage.lageSicher;
+  const sollI = M.schluesselIcd(codesAus(s.icd).map((c) => c.code));
+  const sollD = sollDatum(s.datum) || null;
+  const bi = (liste) => M.bewerteSzenario('icd', liste, sollI, lage);
+  const bd = (liste) => M.bewerteSzenario('datum', liste, sollD, lage);
+  return {
+    icd: {
+      heute: bi(M.icdLesungen(r.feldtexte.icd)),
+      b2: bi(M.icdLesungen(r.feldtexte.icd, { erstesZeichenSauber: true })),
+    },
+    datum: {
+      heute: bd(M.datumLesungen(r.feldtexte.datum, heute)),
+      schwelle: bd(M.datumLesungen(r.feldtexte.datum, heute, { ohneSchwelle: true })),
+    },
+    gruppeGruen: v.gruppe.urteil === 'richtig' && Boolean(r.felder.gruppe.sicher),
+  };
+}
+
+function obergrenzeText(ordnerName, liste, n, M) {
+  const gueltig = liste.filter(Boolean);
+  const gruen = (x) => x.sicher && x.richtig;
+  const zi = M.zaehleSzenarien(gueltig.map((e) => e.icd), ['heute', 'b2']);
+  const zd = M.zaehleSzenarien(gueltig.map((e) => e.datum), ['heute', 'schwelle']);
+  const komplett = (icd, datum) => gueltig.filter((e) => gruen(e.icd[icd]) && gruen(e.datum[datum]) && e.gruppeGruen).length;
+  const pct = (x) => `${x}/${n} (${Math.round((x / Math.max(1, n)) * 100)} %)`;
+  const zeile = (name, o) => `    ${name}: sicher+richtig ${o.sicherRichtig}, falsch-aber-sicher ${o.sicherFalsch}, `
+    + `Beinahe-Unfälle ${o.beinahe}, neu grün ${o.neuGruen}, verloren ${o.verlorenGruen}`;
+  window.__obergrenze = { ordner: ordnerName, icd: zi, datum: zd };
+  return [
+    `Obergrenzen (${ordnerName}) – ${n} Fotos, ${gueltig.length} gelesen`,
+    '  ICD:',
+    zeile('heute', zi.heute),
+    zeile('B2: erstes Zeichen zählt als sauber', zi.b2),
+    '  Datum:',
+    zeile('heute', zd.heute),
+    zeile('ohne 20-%-Schwelle', zd.schwelle),
+    `  Gruppe sicher+richtig: ${gueltig.filter((e) => e.gruppeGruen).length}`,
+    '  Komplett sicher + richtig:',
+    `    heute: ${pct(komplett('heute', 'heute'))}`,
+    `    nur B2: ${pct(komplett('b2', 'heute'))}`,
+    `    nur ohne Schwelle: ${pct(komplett('heute', 'schwelle'))}`,
+    `    beides: ${pct(komplett('b2', 'schwelle'))}`,
+  ].join('\n');
+}
+
+// --- Schattenleser messen (nur Zähler) ---------------------------------------------------
+// ICD:   heute = 32 px, 48 px, D1 · a = B1 ersetzt 48 px · b = B1 als vierter Leser
+// Datum: heute = 64 px, 48 px, D1 · a = Schatten ersetzt 64 px · b = Schatten als vierter Leser
+async function messeSchatten(blob, s, r, M, S, codesAus, heute) {
+  const sch = await S.liesSchatten(blob);
+  if (!sch) return null;
+  const lage = r.lage.lageSicher;
+
+  const sollI = M.schluesselIcd(codesAus(s.icd).map((c) => c.code));
+  const L = M.icdLesungen(r.feldtexte.icd);
+  const B1 = M.einzelLesung('icd', 'B1', sch.b1.text, null, heute);
+  const bi = (liste) => M.bewerteSzenario('icd', liste, sollI, lage);
+
+  const sollD = sollDatum(s.datum) || null;
+  const D = M.datumLesungen(r.feldtexte.datum, heute);
+  const SD = M.einzelLesung('datum', 'Schatten', sch.datum.text, sch.datum.konfidenz, heute);
+  const bd = (liste) => M.bewerteSzenario('datum', liste, sollD, lage);
+  const heuteD = bd(D);
+  const gruenD = heuteD.sicher && heuteD.richtig;
+
+  const icdSzen = { heute: bi(L), a: bi([L[0], B1, L[2]]), b: bi([...L, B1]) };
+  const gruen = (x) => x.sicher && x.richtig;
+  // Bei neuem Grün: welche Leser haben den (richtigen) Wert gelesen?
+  const neuAus = (name, liste) => (gruen(icdSzen[name]) && !gruen(icdSzen.heute)
+    ? `${name}: ${liste.filter((l) => l.wert === sollI).map((l) => `${l.name}${l.sauber ? '' : ' (unsauber)'}`).join(' + ')}` : null);
+  return {
+    nachbauGleich: sch.kontrolleIcd48 === (r.feldtexte.icd[1]?.text ?? ''),
+    icd: icdSzen,
+    icdNeuAus: [neuAus('a', [L[0], B1, L[2]]), neuAus('b', [...L, B1])].filter(Boolean),
+    icdFehlerPaare: M.gleicheFehler([...L, B1], sollI),
+    b1Urteil: M.urteilVon(B1, sollI),
+    // Punkt 2: Was liest B1, wenn 32 px falsch UND sauber war?
+    fall32: L[0].wert != null && L[0].wert !== sollI && L[0].sauber
+      ? (B1.wert === L[0].wert ? 'B1 gleich wie 32 px (falsch)' : `B1 ${M.urteilVon(B1, sollI)}`) : null,
+    b1Zeilen: sch.b1.zeilen,
+    datum: { heute: heuteD, a: bd([SD, D[1], D[2]]), b: bd([...D, SD]) },
+    datumFehlerPaare: M.gleicheFehler([...D, SD], sollD),
+    schattenUrteil: M.urteilVon(SD, sollD),
+    datumZeilen: sch.datum.zeilen,
+    // verworfene Lesungen (< 20 %) ohne Schwelle gedeutet – nur zum Zählen
+    verworfen: r.feldtexte.datum.slice(0, 2).flatMap((v, i) => (D[i].verworfen
+      ? [`${D[i].name}: ${M.urteilVon(M.einzelLesung('datum', D[i].name, v.text, 100, heute), sollD)}`] : [])),
+    d1InGruen: gruenD && D[2].wert === sollD,
+    d1Noetig: gruenD && !bd(D.slice(0, 2)).sicher,
+    gruenD,
+  };
+}
+
+function schattenText(ordnerName, liste, M) {
+  const gueltig = liste.filter(Boolean);
+  const zaehle = (werte) => {
+    const z = {};
+    for (const w of werte) z[w] = (z[w] ?? 0) + 1;
+    return Object.entries(z).sort((a, b) => b[1] - a[1]).map(([k, v]) => `    ${v}× ${k}`).join('\n') || '    –';
+  };
+  const szen = (z, namen) => Object.entries(z).map(([n, o]) => `    ${namen[n]}: sicher+richtig ${o.sicherRichtig}, falsch-aber-sicher ${o.sicherFalsch}, `
+    + `Beinahe-Unfälle ${o.beinahe}, neu grün ${o.neuGruen}, verloren ${o.verlorenGruen}`).join('\n');
+  const zi = M.zaehleSzenarien(gueltig.map((e) => e.icd), ['heute', 'a', 'b']);
+  const zd = M.zaehleSzenarien(gueltig.map((e) => e.datum), ['heute', 'a', 'b']);
+  window.__schatten = { ordner: ordnerName, icd: zi, datum: zd };
+  return [
+    `Schattenleser (${ordnerName}) – ${gueltig.length} Fotos gelesen, Nachbau gleich wie App: ${gueltig.filter((e) => e.nachbauGleich).length}/${gueltig.length}`,
+    '  ICD:',
+    szen(zi, { heute: 'heute (32/48/D1)', a: 'a: B1 statt 48 px', b: 'b: B1 als 4. Leser' }),
+    '  Neue Grüns – welche Leser stimmten überein:', zaehle(gueltig.flatMap((e) => e.icdNeuAus)),
+    '  B1 Urteile:', zaehle(gueltig.map((e) => e.b1Urteil)),
+    '  Fälle mit 32 px falsch und sauber – was liest B1?', zaehle(gueltig.map((e) => e.fall32).filter(Boolean)),
+    '  Gleicher FALSCHER Code bei zwei Lesern (Paare):', zaehle(gueltig.flatMap((e) => e.icdFehlerPaare)),
+    '  B1 Zeilen je Foto:', zaehle(gueltig.map((e) => `${e.b1Zeilen} Zeilen`)),
+    '  Datum:',
+    szen(zd, { heute: 'heute (64/48/D1)', a: 'a: Schatten statt 64 px', b: 'b: Schatten als 4. Leser' }),
+    '  Schatten Urteile:', zaehle(gueltig.map((e) => e.schattenUrteil)),
+    '  Verworfene Lesungen (< 20 %), ohne Schwelle gedeutet:', zaehle(gueltig.flatMap((e) => e.verworfen)),
+    '  Gleiches FALSCHES Datum bei zwei Lesern (Paare):', zaehle(gueltig.flatMap((e) => e.datumFehlerPaare)),
+    `  Datums-Grüns heute: ${gueltig.filter((e) => e.gruenD).length}, davon D1 einer der übereinstimmenden Leser: ${gueltig.filter((e) => e.d1InGruen).length}, `
+      + `ohne D1 nicht grün: ${gueltig.filter((e) => e.d1Noetig).length}`,
+    '  Schatten-Datum Zeilen je Foto:', zaehle(gueltig.map((e) => `${e.datumZeilen} Zeilen`)),
+  ].join('\n');
 }
 
 // --- Diagnose: Wo liegen die Formularbeschriftungen? -------------------------------
