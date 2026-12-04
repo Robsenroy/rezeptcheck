@@ -48,6 +48,39 @@ export function pruefeRezept(eingabe, regeln, heute) {
   };
 }
 
+// Erste Auskunft direkt nach dem Foto. Die noch offene Dringlichkeit wird in
+// beiden Varianten geprüft. Nur sicher gelesene Eingaben tragen eine Aussage.
+export function hinweiseZumScan(felder, regeln, beginn, heute) {
+  if (!regeln || !felder.datum.sicher || !validiereRegeln(regeln).ok) return [];
+  const eingabe = {
+    ausstellungsdatum: felder.datum.wert, behandlungsbeginn: beginn,
+    icdText: felder.icd.wert, diagnosegruppe: felder.gruppe.wert, klartext: '',
+  };
+  const normal = pruefeFrist(eingabe, regeln, heute);
+  const dringend = pruefeFrist({ ...eingabe, dringlich: true }, regeln, heute);
+  const tag = parseDatum(beginn);
+  const hinweise = [];
+  if (tag.ok) {
+    const datum = formatDatum(tag.datum);
+    const abgelaufen = (f) => f.meldungen.some((m) => m.regel === 'frist');
+    if (normal.status === 'gruen' && dringend.status === 'gruen') {
+      hinweise.push(`Ein Behandlungsbeginn am ${datum} liegt innerhalb beider Fristen.`);
+    } else if (abgelaufen(normal) && abgelaufen(dringend)) {
+      hinweise.push(`Für einen Behandlungsbeginn am ${datum} ist die Frist überschritten, auch ohne Dringlichkeitskreuz.`);
+    } else if (normal.status === 'gruen' && abgelaufen(dringend)) {
+      hinweise.push(`Für den ${datum} ist die Frist nur ohne Dringlichkeitskreuz eingehalten. Bitte das Kreuz prüfen.`);
+    }
+  }
+  if (felder.icd.sicher && felder.gruppe.sicher) {
+    const diagnose = pruefeDiagnoseTeil(eingabe, regeln);
+    hinweise.push(diagnose.status === 'gruen'
+      ? `Die gelesenen ICD-Angaben passen laut Regeltabelle zur Gruppe ${felder.gruppe.wert}.`
+      : 'Die gelesenen ICD-Angaben brauchen eine fachliche Prüfung am Rezept.');
+    if (diagnose.status === 'gruen') hinweise.push(...diagnose.hinweise);
+  }
+  return hinweise;
+}
+
 // --- Datum und Frist --------------------------------------------------------
 
 function pruefeFrist(eingabe, regeln, heute) {
@@ -122,6 +155,18 @@ function pruefeDiagnoseTeil(eingabe, regeln) {
     return {
       status: 'rot',
       gruende: [`Die Diagnosegruppe „${gruppe}“ gibt es in den Prüfregeln nicht (${bekannt.join(', ')}).`],
+      hinweise: [],
+      codes: [],
+    };
+  }
+
+  // Gruppen mit "geprueft": false (derzeit UI1/UI2) prüft die App nicht: immer Gelb.
+  // Die Frist wird trotzdem geprüft (eigene Teilprüfung).
+  const eintrag = regeln.diagnosegruppen.find((g) => g.kuerzel === gruppe);
+  if (eintrag && eintrag.geprueft === false) {
+    return {
+      status: 'gelb',
+      gruende: [`${gruppe} (${eintrag.bezeichnung}) wird von der App nicht geprüft – Diagnose bitte von Hand prüfen.`],
       hinweise: [],
       codes: [],
     };

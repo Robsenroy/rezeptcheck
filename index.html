@@ -34,15 +34,17 @@
     <section class="scan" id="scan-bereich" aria-label="Rezept scannen" hidden>
       <input type="file" id="foto" class="unsichtbar" accept="image/*" capture="environment">
       <label for="foto" id="foto-knopf" class="knopf scan-knopf">Rezept fotografieren</label>
+      <input type="file" id="scan-datei" class="unsichtbar" accept="image/png,image/jpeg">
+      <label for="scan-datei" class="knopf scan-datei">Scan als Bild öffnen</label>
+      <p class="hilfe">Das Blatt flach hinlegen und von oben bei gleichmäßigem Licht fotografieren. Scans vom Drucker als PNG oder JPEG öffnen.</p>
       <p id="scan-status" class="scan-status" aria-live="polite" hidden></p>
-      <details id="scan-rohtext" class="scan-rohtext" hidden>
-        <summary>Erkannter Text (Rohtext)</summary>
-        <pre></pre>
-        <p id="scan-dauer" class="scan-dauer"></p>
-      </details>
     </section>
 
     <form id="formular" novalidate autocomplete="off">
+      <section id="scan-auskunft" class="feld" aria-live="polite" hidden>
+        <h2>Erste Prüfung vom Foto</h2>
+        <ul id="scan-aussagen"></ul>
+      </section>
       <div class="feld" data-feld="ausstellungsdatum">
         <label for="ausstellungsdatum">Ausstellungsdatum</label>
         <input type="date" id="ausstellungsdatum" name="ausstellungsdatum">
@@ -55,6 +57,26 @@
                autocapitalize="characters" autocorrect="off" spellcheck="false"
                autocomplete="off" enterkeyhint="next">
         <p class="hilfe" id="icd-hilfe">Alle Codes vom Rezept, mit Leerzeichen getrennt. † darf als + getippt werden.</p>
+        <details id="icd-original" hidden>
+          <summary>ICD-Ausschnitt im ersten Foto</summary>
+          <p id="ausschnitt-status" role="status"></p>
+          <div id="ausschnitt-werkzeuge" hidden>
+            <canvas id="icd-lupe" aria-label="Vergrößerter Originalausschnitt mit den gewählten Codezeilen"></canvas>
+            <details id="rahmen-anpassen">
+              <summary>Rahmen anpassen</summary>
+              <p class="hilfe" id="rahmen-hilfe">Auf das ICD-Feld tippen oder den Rahmen verschieben. Alle Codezeilen und Zusatzzeichen einschließen.</p>
+              <canvas id="icd-uebersicht" tabindex="0" aria-label="Position des ICD-Felds im Rezeptfoto. Mit den Pfeiltasten verschieben." aria-describedby="rahmen-hilfe"></canvas>
+              <label>Breite <input id="rahmen-breite" type="range" min="2" max="100" step="0.1"></label>
+              <label>Höhe <input id="rahmen-hoehe" type="range" min="1" max="100" step="0.1"></label>
+            </details>
+            <button type="button" class="knopf scan-datei" id="ausschnitt-lesen">Diesen Ausschnitt erneut lesen</button>
+          </div>
+        </details>
+        <div id="icd-detail" hidden>
+          <input type="file" id="detailfoto" class="unsichtbar" accept="image/*" capture="environment">
+          <label for="detailfoto" class="knopf scan-datei">ICD-Feld aus der Nähe fotografieren</label>
+          <p class="hilfe">Alle Codezeilen und Zusatzzeichen desselben Rezepts ins Bild nehmen.</p>
+        </div>
       </div>
 
       <div class="feld" data-feld="klartext">
@@ -68,19 +90,23 @@
         <div class="gruppen" id="gruppen"><!-- wird aus regeln.json gefüllt --></div>
       </fieldset>
 
-      <div class="feld schalter" data-feld="dringlich">
-        <label>
-          <input type="checkbox" id="dringlich" name="dringlich">
-          <span>Dringlicher Behandlungsbedarf angekreuzt<br>
-            <small id="dringlich-hinweis">(kürzere Frist)</small></span>
-        </label>
-      </div>
+      <fieldset class="feld" data-feld="dringlich">
+        <legend>Dringlicher Behandlungsbedarf angekreuzt?
+          <small id="dringlich-hinweis" class="optional">(kürzere Frist)</small></legend>
+        <div class="gruppen janein">
+          <label><input type="radio" name="dringlich" value="ja"><span class="kuerzel">Ja</span></label>
+          <label><input type="radio" name="dringlich" value="nein" checked><span class="kuerzel">Nein</span></label>
+        </div>
+      </fieldset>
 
       <div class="feld" data-feld="behandlungsbeginn">
         <label for="behandlungsbeginn">Behandlungsbeginn</label>
         <input type="date" id="behandlungsbeginn" name="behandlungsbeginn">
       </div>
 
+      <div id="scan-abgleich" class="feld" hidden>
+        <label><input id="scan-bestaetigt" type="checkbox"> Ich habe die unsicheren Felder mit dem Rezept verglichen.</label>
+      </div>
       <button type="submit" id="pruefen" class="knopf haupt" disabled>Prüfen</button>
     </form>
 

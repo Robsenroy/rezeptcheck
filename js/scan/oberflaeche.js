@@ -1,60 +1,104 @@
-// Scan-Knopf in der App. Stufe 1: Foto lesen und den Rohtext anzeigen.
-// Das Foto bleibt nur im Arbeitsspeicher und wird nach dem Lesen verworfen.
+// Scan-Knopf in der App: Foto lesen und die erkannten Werte an die App geben.
+// Das Foto bleibt nur im Arbeitsspeicher und wird nach dem Lesen verworfen
+// (scanneRezept gibt alle Bilder frei und beendet den Worker).
 
-import { bereiteFotoVor, verwerfe } from './bild.js';
+import { heuteLokal } from '../datum.js';
+import { icdEditorEinrichten } from './ausschnitt-editor.js';
 
 const $ = (id) => document.getElementById(id);
+let editor;
+let auftrag = 0;
+window.addEventListener('pagehide', () => { auftrag++; });
 
-export function richteScanEin() {
-  const eingabe = $('foto');
-  eingabe.addEventListener('change', async () => {
-    const datei = eingabe.files?.[0];
-    eingabe.value = ''; // Verweis auf die Datei sofort lösen
-    if (datei) await scanne(datei);
-  });
-}
-
-// Rohtext und Status ausblenden (z. B. bei "Neues Rezept")
-export function scanZuruecksetzen() {
-  $('scan-status').hidden = true;
-  $('scan-rohtext').hidden = true;
-  $('scan-rohtext').querySelector('pre').textContent = '';
-  $('scan-dauer').textContent = '';
-}
-
-async function scanne(datei) {
-  const knopf = $('foto-knopf');
-  knopf.classList.add('beschaeftigt');
-  knopf.setAttribute('aria-disabled', 'true');
-  $('foto').disabled = true;
-  scanZuruecksetzen();
-  zeigeStatus('Foto wird vorbereitet …');
-
-  let vorbereitet = null;
-  try {
-    vorbereitet = await bereiteFotoVor(datei);
-    const { erkenneText } = await import('./ocr.js');
-    const ergebnis = await erkenneText(vorbereitet.canvas, (text, anteil) => {
-      zeigeStatus(`${text} … ${Math.round(anteil * 100)} %`);
-    });
-
-    $('scan-rohtext').querySelector('pre').textContent = ergebnis.text || '(kein Text erkannt)';
-    $('scan-dauer').textContent =
-      `Vorbereiten ${sek(vorbereitet.dauerMs)} · Texterkennung laden ${sek(ergebnis.dauer.workerLadenMs)}`
-      + ` · Erkennen ${sek(ergebnis.dauer.erkennungMs)}`
-      + ` · gesamt ${sek(vorbereitet.dauerMs + ergebnis.dauer.workerLadenMs + ergebnis.dauer.erkennungMs)}`;
-    $('scan-rohtext').hidden = false;
-    $('scan-rohtext').open = true;
-    zeigeStatus('Fertig. Bitte den erkannten Text mit dem Rezept vergleichen.');
-  } catch (fehler) {
-    zeigeStatus(`Das Foto konnte nicht gelesen werden: ${fehler.message ?? fehler}`);
-  } finally {
-    verwerfe(vorbereitet?.canvas);
-    vorbereitet = null;
-    knopf.classList.remove('beschaeftigt');
-    knopf.removeAttribute('aria-disabled');
-    $('foto').disabled = false;
+export function richteScanEin({ nachScan, neuerScan, sperreFormular, neuesDetail, nachDetail }) {
+  const eingaben = [$('foto'), $('scan-datei'), $('detailfoto')];
+  function sperren(aktiv) {
+    for (const el of eingaben) el.disabled = aktiv;
+    sperreFormular(aktiv);
   }
+  editor = icdEditorEinrichten(async (auswahl) => {
+    if ($('foto').disabled) return 'Eine Lesung läuft bereits.';
+    const nummer = ++auftrag;
+    sperren(true);
+    try {
+      neuesDetail();
+      const { liesIcdBild } = await import('./ablauf.js');
+      const icd = await liesIcdBild(auswahl);
+      if (nummer !== auftrag) return '';
+      nachDetail(icd, 'Ausschnitt');
+      return icd.sicher ? 'Vorschlag eingetragen. Bitte auch die Zusatzzeichen vergleichen.'
+        : 'Keine eindeutige Lesung. Bitte das ICD-Feld anhand der Vergrößerung ausfüllen.';
+    } finally {
+      sperren(false);
+    }
+  });
+  for (const eingabe of eingaben) {
+    eingabe.addEventListener('change', async () => {
+      const datei = eingabe.files?.[0];
+      eingabe.value = '';
+      if (!datei || eingabe.disabled) return;
+      const nummer = ++auftrag;
+      const detail = eingabe.id === 'detailfoto';
+      if (detail) neuesDetail();
+      else { editor.leeren(); neuerScan(); }
+      sperren(true);
+      try {
+        if (detail) {
+          zeigeStatus('ICD-Nahaufnahme wird gelesen …');
+          const { liesIcdNahaufnahme } = await import('./ablauf.js');
+          const icd = await liesIcdNahaufnahme(datei);
+          if (nummer !== auftrag) return;
+          nachDetail(icd);
+          zeigeStatus('Nahaufnahme gelesen. Bitte das ICD-Feld mit dem Papier vergleichen.');
+        } else {
+          await scanne(datei, nachScan, nummer);
+        }
+      } catch {
+        if (nummer !== auftrag) return;
+        if (detail) {
+          nachDetail({ sicher: false });
+          zeigeStatus('Die Nahaufnahme konnte nicht gelesen werden. Bitte ICD-Code vom Rezept eintragen.');
+        } else {
+          editor.leeren();
+          neuerScan();
+          zeigeStatus('Das Bild konnte nicht gelesen werden. Bitte erneut fotografieren, ein PNG oder JPEG öffnen oder die Werte von Hand eintragen.');
+        }
+      } finally {
+        sperren(false);
+      }
+    });
+  }
+}
+
+export function scanZuruecksetzen() {
+  auftrag++;
+  editor?.leeren();
+  $('scan-status').hidden = true;
+  $('scan-status').textContent = '';
+}
+
+async function scanne(datei, nachScan, nummer) {
+  zeigeStatus('Bild wird vorbereitet …');
+  const { scanneRezept } = await import('./ablauf.js');
+  const r = await scanneRezept(datei, {
+    heute: heuteLokal(),
+    fortschritt: (text, anteil) => {
+      if (nummer === auftrag) zeigeStatus(`${text} … ${Math.round(anteil * 100)} %`);
+    },
+  });
+  if (nummer !== auftrag) return;
+  const aufloesung = `${r.bild.breite} × ${r.bild.hoehe} Pixel`;
+  if (r.zuKlein) {
+    zeigeStatus(`Bild zu klein (${aufloesung}). Bitte das ganze Blatt in Originalauflösung aufnehmen oder scannen (lange Seite mindestens 2000 Pixel).`);
+    return;
+  }
+  nachScan(r.felder);
+  editor.zeigen(datei, r);
+  const unklar = !r.felder.datum.sicher || !r.felder.icd.sicher || !r.felder.gruppe.sicher;
+  const meldung = unklar
+    ? 'Bitte die markierten Felder mit dem Papier vergleichen. Eine weitere Aufnahme ist optional.'
+    : 'Datum, ICD-Angaben und Diagnosegruppe wurden übereinstimmend gelesen.';
+  zeigeStatus(`${meldung} (Bild ${aufloesung}, gelesen in ${sek(r.zeiten.gesamtMs)})`);
 }
 
 function zeigeStatus(text) {

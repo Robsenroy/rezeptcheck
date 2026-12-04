@@ -9,7 +9,7 @@
 //   - Mit Internet wird immer die neueste Version geladen (z. B. neue Regeln).
 //   - Ohne Internet (oder wenn das Netz hängt) kommt die gespeicherte Version.
 
-const CACHE = 'rezeptcheck-v3';
+const CACHE = 'rezeptcheck-v8';
 const WARTEZEIT_MS = 4000;
 
 const DATEIEN = [
@@ -23,7 +23,10 @@ const DATEIEN = [
   'js/icdPruefung.js',
   'js/pruefung.js',
   'js/regeln.js',
+  'js/scan/ablauf.js',
   'js/scan/bild.js',
+  'js/scan/ausschnitt-editor.js',
+  'js/scan/felder.js',
   'js/scan/ocr.js',
   'js/scan/oberflaeche.js',
   'vendor/tesseract/tesseract.esm.min.js',

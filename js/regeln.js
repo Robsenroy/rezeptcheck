@@ -34,6 +34,8 @@ export function validiereRegeln(regeln) {
     for (const g of gruppen) {
       if (!g || typeof g.kuerzel !== 'string' || !/^[A-Z0-9]+$/.test(g.kuerzel) || typeof g.bezeichnung !== 'string') {
         fehler.push(`Diagnosegruppe ${JSON.stringify(g)} braucht "kuerzel" (Großbuchstaben) und "bezeichnung".`);
+      } else if ('geprueft' in g && typeof g.geprueft !== 'boolean') {
+        fehler.push(`Diagnosegruppe ${g.kuerzel}: „geprueft“ muss true oder false sein.`);
       } else if (kuerzel.has(g.kuerzel)) {
         fehler.push(`Diagnosegruppe ${g.kuerzel} steht doppelt.`);
       } else {

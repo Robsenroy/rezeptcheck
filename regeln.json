@@ -7,8 +7,8 @@
     { "kuerzel": "DF", "bezeichnung": "Diabetisches Fußsyndrom" },
     { "kuerzel": "NF", "bezeichnung": "Neuropathie" },
     { "kuerzel": "QF", "bezeichnung": "Querschnitt" },
-    { "kuerzel": "UI1", "bezeichnung": "Eingewachsener Nagel (Nagelspange)" },
-    { "kuerzel": "UI2", "bezeichnung": "Eingewachsener Nagel (Nagelspange)" }
+    { "kuerzel": "UI1", "bezeichnung": "Eingewachsener Nagel (Nagelspange)", "geprueft": false },
+    { "kuerzel": "UI2", "bezeichnung": "Eingewachsener Nagel (Nagelspange)", "geprueft": false }
   ],
   "icdTabelle": {
     "2026": {
