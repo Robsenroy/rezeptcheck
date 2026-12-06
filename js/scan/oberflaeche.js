@@ -4,17 +4,63 @@
 
 import { heuteLokal } from '../datum.js';
 import { icdEditorEinrichten } from './ausschnitt-editor.js';
+import { EINGANG, EingangFehler, holeArbeitskopie } from './scannereingang.js';
 
 const $ = (id) => document.getElementById(id);
 let editor;
 let auftrag = 0;
 window.addEventListener('pagehide', () => { auftrag++; });
 
-export function richteScanEin({ nachScan, neuerScan, sperreFormular, neuesDetail, nachDetail }) {
+export function richteScanEin({ nachScan, neuerScan, sperreFormular, neuesDetail, nachDetail, scannerBetrieb }) {
   const eingaben = [$('foto'), $('scan-datei'), $('detailfoto')];
+  let ordner;
+  const unterstuetzt = typeof window.showDirectoryPicker === 'function' && !!navigator.locks;
   function sperren(aktiv) {
     for (const el of eingaben) el.disabled = aktiv;
+    $('scanner-ordner').disabled = aktiv || !unterstuetzt;
+    $('scanner-start').disabled = aktiv || !ordner;
     sperreFormular(aktiv);
+  }
+  if (scannerBetrieb) {
+    const status = $('scanner-status');
+    $('scanner-ordner').disabled = !unterstuetzt;
+    if (!unterstuetzt) status.textContent = 'Dieser Browser kann keine lokalen Scans löschen. Bitte den Scanner-Link in Chrome oder Edge am Praxis-PC öffnen.';
+    $('scanner-ordner').addEventListener('click', async () => {
+      ordner = undefined;
+      sperren(true);
+      try {
+        const auswahl = await window.showDirectoryPicker({ mode: 'readwrite', id: 'rezeptcheck-eingang' });
+        if (auswahl.name !== EINGANG) throw new EingangFehler('Bitte genau den Ordner RezeptCheck-Eingang auswählen.');
+        ordner = auswahl;
+        status.textContent = 'Eingang bereit. Genau eine abgeschlossene Arbeitskopie einlegen.';
+      } catch (fehler) {
+        status.textContent = fehler instanceof EingangFehler ? fehler.message : 'Kein Scanordner freigegeben.';
+      } finally { sperren(false); }
+    });
+    $('scanner-start').addEventListener('click', async () => {
+      const nummer = ++auftrag;
+      editor.leeren();
+      neuerScan();
+      sperren(true);
+      $('scan-status').hidden = true;
+      let geloescht = false;
+      try {
+        status.textContent = 'Arbeitskopie wird eingelesen. Bitte keinen weiteren Scan starten.';
+        const datei = await navigator.locks.request('rezeptcheck-scanner', { ifAvailable: true }, lock => {
+          if (!lock) throw new EingangFehler('Ein anderes Fenster liest gerade einen Scan ein.');
+          return holeArbeitskopie(ordner, () => nummer === auftrag);
+        });
+        geloescht = true;
+        if (nummer !== auftrag) return;
+        status.textContent = 'Arbeitskopie aus dem Scanordner gelöscht. Löschung kontrolliert.';
+        const bild = datei.type === 'application/pdf' ? await (await import('./pdf-bild.js')).pdfAlsBild(datei) : datei;
+        if (nummer === auftrag) await scanne(bild, nachScan, nummer);
+      } catch (fehler) {
+        if (nummer !== auftrag) return;
+        if (geloescht) zeigeStatus('Der Scan konnte nicht ausgewertet werden. Bitte eine einzelne Vorderseite ohne Passwort erneut scannen oder die Felder von Hand ausfüllen.');
+        else status.textContent = fehler instanceof EingangFehler ? fehler.message : 'Import abgebrochen. Löschung nicht bestätigt. Bitte den Scanordner prüfen.';
+      } finally { sperren(false); }
+    });
   }
   editor = icdEditorEinrichten(async (auswahl) => {
     if ($('foto').disabled) return 'Eine Lesung läuft bereits.';

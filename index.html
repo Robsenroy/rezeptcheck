@@ -32,17 +32,30 @@
 
     <!-- Scan (Version 2) ist noch in Arbeit: nur sichtbar mit ?scan=1 in der Adresse -->
     <section class="scan" id="scan-bereich" aria-label="Rezept scannen" hidden>
-      <input type="file" id="foto" class="unsichtbar" accept="image/*" capture="environment">
-      <label for="foto" id="foto-knopf" class="knopf scan-knopf">Rezept fotografieren</label>
-      <input type="file" id="scan-datei" class="unsichtbar" accept="image/png,image/jpeg">
-      <label for="scan-datei" class="knopf scan-datei">Scan als Bild öffnen</label>
-      <p class="hilfe">Das Blatt flach hinlegen und von oben bei gleichmäßigem Licht fotografieren. Scans vom Drucker als PNG oder JPEG öffnen.</p>
+      <div id="handy-aufnahme">
+        <input type="file" id="foto" class="unsichtbar" accept="image/*" capture="environment">
+        <label for="foto" id="foto-knopf" class="knopf scan-knopf">Rezept fotografieren</label>
+        <input type="file" id="scan-datei" class="unsichtbar" accept="image/png,image/jpeg">
+        <label for="scan-datei" class="knopf scan-datei">Scan als Bild öffnen</label>
+        <p class="hilfe">Das Blatt flach hinlegen und von oben bei gleichmäßigem Licht fotografieren. Dateien aus der Galerie und von der Kamera gespeicherte Fotos bleiben auf dem Gerät.</p>
+        <a href="?scan=scanner">Zum Praxis-Scanner mit automatischer Löschung</a>
+      </div>
+      <div id="scanner-aufnahme" hidden>
+        <h2>Praxis-Scanner</h2>
+        <p>Am Praxis-PC einen lokalen Ordner <strong>RezeptCheck-Eingang</strong> anlegen und im Scanner als Ziel einstellen. Pro Rezept die Vorderseite als PNG, JPEG oder einseitiges PDF mit 300 dpi speichern. Den Scanvorgang vollständig abschließen.</p>
+        <p>Nur eine löschbare Arbeitskopie hineinlegen. Beim Einlesen wird sie vor der Texterkennung aus dem Ordner gelöscht, auch wenn sie danach unlesbar ist. Original und Patientenakte getrennt aufbewahren. Einen Ordner ohne Cloud-Synchronisierung verwenden.</p>
+        <p class="hilfe">Die Löschmeldung gilt für diesen Ordner. Eigene Kopien des Scanners oder der Datensicherung separat prüfen. „Neues Rezept“ leert die Ansicht nach der Prüfung.</p>
+        <button type="button" class="knopf scan-datei" id="scanner-ordner">Scanordner auswählen</button>
+        <button type="button" class="knopf haupt" id="scanner-start" disabled>Einzigen Scan einlesen und löschen</button>
+        <p id="scanner-status" role="status"></p>
+        <a href="?scan=1">Zur Handyaufnahme</a>
+      </div>
       <p id="scan-status" class="scan-status" aria-live="polite" hidden></p>
     </section>
 
     <form id="formular" novalidate autocomplete="off">
       <section id="scan-auskunft" class="feld" aria-live="polite" hidden>
-        <h2>Erste Prüfung vom Foto</h2>
+        <h2 id="scan-titel">Erste Prüfung vom Foto</h2>
         <ul id="scan-aussagen"></ul>
       </section>
       <div class="feld" data-feld="ausstellungsdatum">

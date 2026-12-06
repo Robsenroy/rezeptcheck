@@ -9,7 +9,7 @@
 //   - Mit Internet wird immer die neueste Version geladen (z. B. neue Regeln).
 //   - Ohne Internet (oder wenn das Netz hängt) kommt die gespeicherte Version.
 
-const CACHE = 'rezeptcheck-v8';
+const CACHE = 'rezeptcheck-v9';
 const WARTEZEIT_MS = 4000;
 
 const DATEIEN = [
@@ -29,6 +29,12 @@ const DATEIEN = [
   'js/scan/felder.js',
   'js/scan/ocr.js',
   'js/scan/oberflaeche.js',
+  'js/scan/scannereingang.js',
+  'js/scan/pdf-bild.js',
+  'vendor/pdfjs/build/pdf.min.mjs',
+  'vendor/pdfjs/build/pdf.worker.min.mjs',
+  'vendor/pdfjs/wasm/jbig2_nowasm_fallback.js',
+  'vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js',
   'vendor/tesseract/tesseract.esm.min.js',
   'vendor/tesseract/worker.min.js',
   // Tesseract nimmt je nach Gerät eine der drei Varianten; alle drei werden

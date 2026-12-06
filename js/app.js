@@ -206,7 +206,7 @@ function uebernehmeScan(felder) {
   const hinweise = hinweiseZumScan(felder, regeln, $('behandlungsbeginn').value, heuteLokal());
   $('scan-aussagen').replaceChildren(...hinweise.map((text) => neu('li', null, text)));
   $('scan-auskunft').hidden = !hinweise.length;
-  $('icd-detail').hidden = felder.icd.sicher;
+  $('icd-detail').hidden = scannerBetrieb || felder.icd.sicher;
   $('scan-abgleich').hidden = felder.datum.sicher && felder.icd.sicher && felder.gruppe.sicher;
 
   // Ausstellungsdatum
@@ -272,6 +272,7 @@ function leereFormular() {
 $('neu').addEventListener('click', () => {
   leereFormular();
   scanZuruecksetzen();
+  if (scannerBetrieb && !$('scanner-start').disabled) $('scanner-status').textContent = 'Bereit für die nächste Arbeitskopie.';
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('ausstellungsdatum').focus();
 });
@@ -309,9 +310,22 @@ if ('serviceWorker' in navigator) {
 }
 
 // Scan (Version 2) ist noch in Arbeit und nur mit ?scan=1 in der Adresse sichtbar.
-if (new URLSearchParams(location.search).get('scan') === '1') {
+const scanAnsicht = new URLSearchParams(location.search).get('scan');
+const scannerBetrieb = scanAnsicht === 'scanner';
+if (scanAnsicht === '1' || scannerBetrieb) {
   $('scan-bereich').hidden = false;
+  $('handy-aufnahme').hidden = scannerBetrieb;
+  $('scanner-aufnahme').hidden = !scannerBetrieb;
+  if (scannerBetrieb) {
+    $('scan-titel').textContent = 'Erste Prüfung vom Scan';
+    window.addEventListener('pagehide', () => {
+      scanZuruecksetzen();
+      leereFormular();
+      if (!$('scanner-ordner').disabled || !$('scanner-start').disabled) $('scanner-status').textContent = '';
+    });
+  }
   richteScanEin({
+    scannerBetrieb,
     nachScan: uebernehmeScan,
     neuerScan() {
       leereFormular();
