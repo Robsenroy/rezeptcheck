@@ -112,6 +112,8 @@ Alle sind Kopien ohne roten Formulardruck. Die Abnahme folgt mit Runde 3 (Origin
 - `tests/scan-messung.js`: rechnet die Lesungen der App mit denselben Funktionen nach
   (Nachrechnung stimmte bei allen 30 Fotos).
 - `tests/scannereingang.mjs`: Node-Tests für den Scanner-Eingang mit nachgebautem Ordner.
+- `tests/push-pruefung.py`: vor jedem Push; prüft alle ausgehenden Commits auf Dateinamen,
+  Daten, ICD-Codes und Klartexte aus den Sollwerten (nur Zähler). Nur bei „sauber“ pushen.
 - `tests/schattenleser.js`: baut Durchgang 1, Formularlage und Drehung nach und liest
   zusätzliche Varianten. Kontrolle: Der Nachbau liest den 48-px-ICD-Ausschnitt genau wie die
   App (30/30 gleich).
