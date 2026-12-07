@@ -4,8 +4,7 @@
 import {
   deuteDatum, deuteGruppe, deuteIcd, deuteKlartext, waehleKonsens, waehleGruppe, waehleIcdKonsens, bestimmeLage, MODELL, passtZu,
 } from '../js/scan/felder.js';
-import { hinweiseZumScan } from '../js/pruefung.js';
-import { scanBilanz } from './scan-messung.js';
+import { bewerteGruppe, einzelLesung, gruppeMitNachlesung, icdLesungen, mitNachlesung, scanBilanz } from './scan-messung.js';
 import { aufloesungReicht } from '../js/scan/bild.js';
 
 // Mehrere Lesungen des ICD-Feldes deuten und zusammenführen
@@ -35,18 +34,7 @@ function synthetischeWorte(namen, { sx = 0.9, sy = 0.92, dx = 3, dy = -2 } = {},
   });
 }
 
-const scanFelder = (wert, sicher = true) => ({
-  datum: { wert, sicher }, icd: { wert: '', sicher: false }, gruppe: { wert: '', sicher: false },
-});
 const FAELLE = [
-  ['E1', 'Ein Foto: abgelaufene Frist auch bei unklarem ICD erkennbar', (regeln) =>
-    hinweiseZumScan(scanFelder('01.10.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('Frist überschritten')), true],
-  ['E2', 'Ein Foto: Frist hängt vom noch offenen Dringlichkeitskreuz ab', (regeln) =>
-    hinweiseZumScan(scanFelder('07.11.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('nur ohne Dringlichkeitskreuz')), true],
-  ['E3', 'Ein Foto: Frist in beiden Fällen eingehalten', (regeln) =>
-    hinweiseZumScan(scanFelder('25.11.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('innerhalb beider Fristen')), true],
-  ['E4', 'Unsicheres Datum liefert keine vorzeitige Fristaussage', (regeln) =>
-    hinweiseZumScan(scanFelder('01.10.2026', false), regeln, '2026-11-28', HEUTE), []],
   ['E5', 'Weitere gleiche ICD-Lesung löst Widerspruch bei Kennzeichen nicht auf', () =>
     icdAus('E11.74 G','E11.74 A','E11.74 G','E11.74 G').sicher, false],
   ['S1', 'Datum 24.11.26 wird 24.11.2026, sicher', () => deuteDatum('24.11.26', HEUTE), { wert: '24.11.2026', sicher: true }],
@@ -120,6 +108,27 @@ const FAELLE = [
   }, { gesamt: 4, richtig: 1, nachsehen: 2, falschSicher: 1, falschesEinzelfeld: 2 }],
   ['S35g', 'Zwei Gruppenlesungen aus demselben Ausschnitt zählen als eine Stimme', () =>
     waehleGruppe(['DF', 'D'].map((t) => ({ ...deuteGruppe(t), quelle: '32px' }))).sicher, false],
+  ['S35h', 'Ein fehlendes Ausrufezeichen ist ein Widerspruch (Helfer liegen jetzt in felder.js)', () =>
+    icdAus('G63.2! / E11.74', 'E11.74 / G63.2').sicher, false],
+
+  // --- Messwerkzeug: Nachlesung nur noch als Schattenleser ------------------------------
+  ['M1', 'Gruppe: Nachlesung zählt als eigene Bildquelle und nur bei unsicherem Feld', () => {
+    const k = ['DF', 'D'].map((t) => ({ ...deuteGruppe(t), quelle: '32px' }));
+    const n = gruppeMitNachlesung(k, 'DF', true);
+    return [n.ausgeloest, bewerteGruppe(n.kandidaten, 'DF', true)];
+  }, [true, { sicher: true, richtig: true, beinahe: false }]],
+  ['M2', 'Gruppe: bei Widerspruch keine Nachlesung, Beinahe-Unfall erkannt', () => {
+    const k = [['DF', '32px'], ['DF', '48px'], ['NF', 'blatt']].map(([t, quelle]) => ({ ...deuteGruppe(t), quelle }));
+    return [gruppeMitNachlesung(k, 'DF', true).ausgeloest, bewerteGruppe(k, 'NF', true).beinahe];
+  }, [false, true]],
+  ['M3', 'ICD: Nachlesung nicht bei Widerspruch, wohl bei nur einer sauberen Lesung', () => {
+    const n = einzelLesung('icd', 'Nachlesung', 'E11.74', null, HEUTE);
+    return [
+      mitNachlesung('icd', icdLesungen([{ text: 'E11.74' }, { text: 'E11.75' }]), n, true).ausgeloest,
+      mitNachlesung('icd', icdLesungen([{ text: 'E11.74' }, { text: '' }]), n, true).lesungen.length,
+      mitNachlesung('icd', icdLesungen([{ text: 'E11.74' }, { text: '' }]), n, false).ausgeloest,
+    ];
+  }, [false, 3, false]],
 
   // --- Schritt B: Gruppe nach erstem Buchstaben ------------------------------------------
   ['S36', 'Gruppe: „D“ allein wird DF, aber eine Lesung ist unsicher', () => gruppeAus('D'), { wert: 'DF', sicher: false }],

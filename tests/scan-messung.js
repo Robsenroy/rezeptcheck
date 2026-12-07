@@ -4,13 +4,14 @@
 // verhindert, und was wäre ohne einen der Leser herausgekommen.
 // Ausgabe enthält nur Zähler und Lesernamen – keine Codes, kein Datum, keinen Text.
 
-import { icdSchluessel } from '../js/icdPruefung.js';
-import { deuteIcd, deuteDatum, waehleIcdKonsens, waehleKonsens } from '../js/scan/felder.js';
+import {
+  deuteIcd, deuteDatum, deuteGruppe, icdSchluessel, waehleGruppe, waehleIcdKonsens, waehleKonsens,
+} from '../js/scan/felder.js';
 
 // Reihenfolge wie in ablauf.js: Ausschnitt-Variante 1, Variante 2, Durchgang 1
 export const LESER = {
-  icd: ['32 px', '48 px', 'Durchgang 1', 'Nachlesung'],
-  datum: ['64 px', '48 px', 'Durchgang 1', 'Nachlesung'],
+  icd: ['32 px', '48 px', 'Durchgang 1'],
+  datum: ['64 px', '48 px', 'Durchgang 1'],
 };
 
 // Drei automatische Scan-Felder pro Foto. Lesefehler und abgelehnte Fotos
@@ -115,6 +116,52 @@ export function bewerteSzenario(feld, lesungen, soll, lageSicher) {
     }
   }
   return { sicher: k.sicher && lageSicher, richtig: k.wert != null && k.wert === soll, beinahe };
+}
+
+// --- Nachlesung (bis 07.12.2026 in der App, seitdem nur Schattenleser) -----------------
+// Ein weiterer Leser (Sauvola, 40 px, ohne Zeichenliste), der nur dazukam, wenn das Feld
+// ohne ihn unsicher war und sich die übrigen Lesungen nicht widersprachen – genau wie die
+// frühere Regel in ablauf.js. Rückgabe: die Leserliste, mit der die App entschieden hätte.
+export function mitNachlesung(feld, lesungen, nach, lageSicher) {
+  if (!lageSicher || !nach) return { lesungen, ausgeloest: false };
+  let ausgeloest;
+  if (feld === 'icd') {
+    const k = waehleIcdKonsens(lesungen.map((l) => l.kandidat));
+    ausgeloest = !k.sicher && !k.widerspruch;
+  } else {
+    const gezaehlt = lesungen.filter((l) => !l.verworfen);
+    const k = waehleKonsens(gezaehlt.map((l) => l.kandidat));
+    ausgeloest = !k.sicher && new Set(gezaehlt.map((l) => l.kandidat.wert).filter(Boolean)).size <= 1;
+  }
+  return { lesungen: ausgeloest ? [...lesungen, nach] : lesungen, ausgeloest };
+}
+
+// Gruppe wie in ablauf.js: Wort und Einzelzeichen aus demselben Kasten sind eine Bildquelle.
+export function gruppenKandidaten(feldtexte) {
+  return feldtexte.map((l) => ({
+    ...deuteGruppe(l.text), quelle: l.art === 'durchgang1' ? 'blatt' : l.farbeAus ? '32px' : '48px',
+  }));
+}
+
+export function gruppeMitNachlesung(kandidaten, nachText, lageSicher) {
+  if (!lageSicher || nachText == null) return { kandidaten, ausgeloest: false };
+  const ausgeloest = !waehleGruppe(kandidaten).sicher
+    && new Set(kandidaten.map((c) => c.buchstabe).filter(Boolean)).size <= 1;
+  const n = deuteGruppe(nachText);
+  return { kandidaten: ausgeloest && n.buchstabe ? [...kandidaten, { ...n, quelle: 'nachlesen' }] : kandidaten, ausgeloest };
+}
+
+// Wie bewerteSzenario, für die Gruppe
+export function bewerteGruppe(kandidaten, soll, lageSicher) {
+  const k = waehleGruppe(kandidaten);
+  let beinahe = false;
+  if (!k.sicher) {
+    for (const b of new Set(kandidaten.map((c) => c.buchstabe).filter(Boolean))) {
+      const nur = waehleGruppe(kandidaten.filter((c) => c.buchstabe === b));
+      if (nur.sicher && nur.wert !== soll) beinahe = true;
+    }
+  }
+  return { sicher: Boolean(k.sicher) && lageSicher, richtig: Boolean(k.wert) && k.wert === soll, beinahe };
 }
 
 // Paare von Lesern, die denselben FALSCHEN Wert gelesen haben

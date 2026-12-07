@@ -37,13 +37,15 @@ export async function oeffneErkennung(fortschritt = () => {}) {
   });
   const ladeMs = performance.now() - t0;
 
-  // einstellungen: { psm, zeichen (erlaubte Zeichen, '' = alle), drehenAuto, winkel, woerter }
+  // einstellungen: { psm, zeichen (erlaubte Zeichen, '' = alle), drehenAuto, winkel, woerter, sauvola }
   async function lies(bild, einstellungen = {}) {
     const t = performance.now();
     await worker.setParameters({
       tessedit_pageseg_mode: einstellungen.psm ?? PSM_STANDARD,
       tessedit_char_whitelist: einstellungen.zeichen ?? '',
-      // 2 = lokaler Sauvola-Schwellwert, 0 = bisheriger globaler Otsu-Schwellwert.
+      // 2 = lokaler Sauvola-Schwellwert, 0 = globaler Otsu-Schwellwert (Tesseract-Standard).
+      // Die App liest immer mit 0; Sauvola nutzt nur der Schattenleser (tests/schattenleser.js).
+      // Jedes Mal setzen, weil der Wert sonst für spätere Lesungen stehen bliebe.
       thresholding_method: einstellungen.sauvola ? '2' : '0',
     });
     const optionen = einstellungen.drehenAuto

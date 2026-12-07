@@ -3,7 +3,8 @@
 
 import { bereiteFotoVor, verwerfe } from '../js/scan/bild.js';
 import { erkenneText } from '../js/scan/ocr.js';
-import { formatiereIcd, icdSchluessel, codesAusText } from '../js/icdPruefung.js';
+import { codesAusText } from '../js/icdPruefung.js';
+import { formatiereIcd, icdSchluessel } from '../js/scan/felder.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -296,10 +297,6 @@ async function stufe2() {
         continue;
       }
       const v = vergleiche(s, r.felder);
-      const ersteFelder = { ...r.felder, ...r.vorNachlesen };
-      const vorher = vergleiche(s, ersteFelder);
-      const erstlesungRichtig = ['datum', 'icd', 'gruppe'].every((f) =>
-        ersteFelder[f].sicher && vorher[f].urteil === 'richtig');
       // Messung je Leser (nur Zähler, keine Werte)
       messungen.icd.push(messungModul.messeFeld('icd', messungModul.icdLesungen(r.feldtexte.icd),
         icdSchluessel(s.icd), r.felder.icd, r.lage.lageSicher));
@@ -319,7 +316,6 @@ async function stufe2() {
       zelle(tr, `${sek(r.zeiten.gesamtMs)} (Laden ${sek(r.zeiten.ladenMs)}, Durchgang 1 ${sek(r.zeiten.durchgang1Ms)}, Felder ${sek(r.zeiten.felderMs)})`);
       dauern.push(r.zeiten);
       ergebnisse.push({
-        erstlesungRichtig, nachgelesen: r.zeiten.nachlesenMs > 0, nachlesenFehler: r.nachlesenFehler,
         datei: s.datei, gruppeSoll: s.gruppe, zuKlein: false, lageSicher: r.lage.lageSicher, anker: Object.keys(r.lage.anker).length,
         felder: Object.fromEntries(felder.map((f) => [f, { urteil: v[f].urteil, sicher: Boolean(r.felder[f].sicher) }])),
       });
@@ -371,12 +367,7 @@ async function stufe2() {
   const bilanz = messungModul.scanBilanz(ergebnisse);
   window.__scanBilanz = bilanz;
   const anteil = (anzahl) => `${anzahl}/${n} (${(100 * anzahl / n).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)`;
-  const erstlesung = ergebnisse.filter((e) => e.erstlesungRichtig).length;
-  const nachgelesen = ergebnisse.filter((e) => e.nachgelesen).length;
-  const fehler = ergebnisse.filter((e) => e.nachlesenFehler).length;
-  $('zielwerte').textContent = `Beim ersten Durchgang vollständig richtig und sicher: ${erstlesung}/${n}. `
-    + `Automatische Nachlesung am selben Bild: ${nachgelesen} Fotos (davon mit technischem Fehler: ${fehler}). `
-    + `Sicher richtig: ${anteil(bilanz.richtig)} · Nachsehen: ${anteil(bilanz.nachsehen)} · Falsch als sicher: ${anteil(bilanz.falschSicher)}. `
+  $('zielwerte').textContent = `Sicher richtig: ${anteil(bilanz.richtig)} · Nachsehen: ${anteil(bilanz.nachsehen)} · Falsch als sicher: ${anteil(bilanz.falschSicher)}. `
     + `Fotos mit mindestens einem falschen, als sicher markierten Feld: ${anteil(bilanz.falschesEinzelfeld)}.`;
   const lage = ergebnisse.filter((x) => x.lageSicher).length;
   const zuKlein = ergebnisse.filter((x) => x.zuKlein).length;
@@ -442,25 +433,36 @@ function obergrenzeText(ordnerName, liste, n, M) {
 // --- Schattenleser messen (nur Zähler) ---------------------------------------------------
 // ICD:   heute = 32 px, 48 px, D1 · a = B1 ersetzt 48 px · b = B1 als vierter Leser
 // Datum: heute = 64 px, 48 px, D1 · a = Schatten ersetzt 64 px · b = Schatten als vierter Leser
+// Alle drei Felder: nachlesung = Sauvola-Nachlesung wie bis 07.12.2026 in der App
+//        (nur bei unsicherem Feld ohne Widerspruch als weiterer Leser)
 async function messeSchatten(blob, s, r, M, S, heute) {
   const sch = await S.liesSchatten(blob);
   if (!sch) return null;
   const lage = r.lage.lageSicher;
 
   const sollI = icdSchluessel(s.icd);
-  const L = M.icdLesungen(r.feldtexte.icd.filter((v) => !v.nachgelesen));
+  const L = M.icdLesungen(r.feldtexte.icd);
   const B1 = M.einzelLesung('icd', 'B1', sch.b1.text, null, heute);
   const bi = (liste) => M.bewerteSzenario('icd', liste, sollI, lage);
 
   const sollD = sollDatum(s.datum) || null;
-  const D = M.datumLesungen(r.feldtexte.datum.filter((v) => !v.nachgelesen), heute);
+  const D = M.datumLesungen(r.feldtexte.datum, heute);
   const SD = M.einzelLesung('datum', 'Schatten', sch.datum.text, sch.datum.konfidenz, heute);
   const bd = (liste) => M.bewerteSzenario('datum', liste, sollD, lage);
   const heuteD = bd(D);
   const gruenD = heuteD.sicher && heuteD.richtig;
 
   const mitLinien = M.einzelLesung('icd', '40 px mit Linien', sch.mitLinien.text, null, heute);
-  const icdSzen = { heute: bi(L), a: bi([L[0], B1, L[2]]), b: bi([...L, B1]), mitLinien: bi([L[0], mitLinien, L[2]]) };
+  const NI = M.mitNachlesung('icd', L, M.einzelLesung('icd', 'Nachlesung', sch.nachlesung.icd.text, null, heute), lage);
+  const icdSzen = {
+    heute: bi(L), a: bi([L[0], B1, L[2]]), b: bi([...L, B1]), mitLinien: bi([L[0], mitLinien, L[2]]),
+    nachlesung: bi(NI.lesungen),
+  };
+  const ND = M.mitNachlesung('datum', D,
+    M.einzelLesung('datum', 'Nachlesung', sch.nachlesung.datum.text, sch.nachlesung.datum.konfidenz, heute), lage);
+  const GK = M.gruppenKandidaten(r.feldtexte.gruppe);
+  const NG = M.gruppeMitNachlesung(GK, sch.nachlesung.gruppe.text, lage);
+  const gruppeHeute = M.bewerteGruppe(GK, s.gruppe, lage);
   const gruen = (x) => x.sicher && x.richtig;
   // Bei neuem Grün: welche Leser haben den (richtigen) Wert gelesen?
   const neuAus = (name, liste) => (gruen(icdSzen[name]) && !gruen(icdSzen.heute)
@@ -475,7 +477,12 @@ async function messeSchatten(blob, s, r, M, S, heute) {
     fall32: L[0].wert != null && L[0].wert !== sollI && L[0].sauber
       ? (B1.wert === L[0].wert ? 'B1 gleich wie 32 px (falsch)' : `B1 ${M.urteilVon(B1, sollI)}`) : null,
     b1Zeilen: sch.b1.zeilen,
-    datum: { heute: heuteD, a: bd([SD, D[1], D[2]]), b: bd([...D, SD]) },
+    datum: { heute: heuteD, a: bd([SD, D[1], D[2]]), b: bd([...D, SD]), nachlesung: bd(ND.lesungen) },
+    gruppe: { heute: gruppeHeute, nachlesung: M.bewerteGruppe(NG.kandidaten, s.gruppe, lage) },
+    // Nachrechnung der Gruppe muss mit der App übereinstimmen
+    gruppeNachrechnungOk: gruppeHeute.sicher === Boolean(r.felder.gruppe.sicher)
+      && (gruppeHeute.richtig === (r.felder.gruppe.wert === s.gruppe)),
+    nachlesungAusgeloest: { icd: NI.ausgeloest, datum: ND.ausgeloest, gruppe: NG.ausgeloest },
     datumFehlerPaare: M.gleicheFehler([...D, SD], sollD),
     schattenUrteil: M.urteilVon(SD, sollD),
     datumZeilen: sch.datum.zeilen,
@@ -497,26 +504,32 @@ function schattenText(ordnerName, liste, M) {
   };
   const szen = (z, namen) => Object.entries(z).map(([n, o]) => `    ${namen[n]}: sicher+richtig ${o.sicherRichtig}, falsch-aber-sicher ${o.sicherFalsch}, `
     + `Beinahe-Unfälle ${o.beinahe}, neu grün ${o.neuGruen}, verloren ${o.verlorenGruen}`).join('\n');
-  const zi = M.zaehleSzenarien(gueltig.map((e) => e.icd), ['heute', 'a', 'b', 'mitLinien']);
-  const zd = M.zaehleSzenarien(gueltig.map((e) => e.datum), ['heute', 'a', 'b']);
-  window.__schatten = { ordner: ordnerName, icd: zi, datum: zd };
+  const zi = M.zaehleSzenarien(gueltig.map((e) => e.icd), ['heute', 'a', 'b', 'mitLinien', 'nachlesung']);
+  const zd = M.zaehleSzenarien(gueltig.map((e) => e.datum), ['heute', 'a', 'b', 'nachlesung']);
+  const zg = M.zaehleSzenarien(gueltig.map((e) => e.gruppe), ['heute', 'nachlesung']);
+  const ausgeloest = Object.fromEntries(['icd', 'datum', 'gruppe'].map((f) => [f, gueltig.filter((e) => e.nachlesungAusgeloest[f]).length]));
+  window.__schatten = { ordner: ordnerName, icd: zi, datum: zd, gruppe: zg, nachlesungAusgeloest: ausgeloest,
+    gruppeNachrechnungOk: gueltig.filter((e) => e.gruppeNachrechnungOk).length, gelesen: gueltig.length };
   return [
     `Schattenleser (${ordnerName}) – ${gueltig.length} Fotos gelesen, Nachbau gleich wie App: ${gueltig.filter((e) => e.nachbauGleich).length}/${gueltig.length}`,
     '  ICD:',
-    szen(zi, { heute: 'Erstlesung (32/48/D1)', a: 'a: B1 statt 48 px', b: 'b: B1 als 4. Leser', mitLinien: '40 px mit Linien ohne Zeichenfilter statt 48 px' }),
+    szen(zi, { heute: 'App (32/48/D1)', a: 'a: B1 statt 48 px', b: 'b: B1 als 4. Leser', mitLinien: '40 px mit Linien ohne Zeichenfilter statt 48 px', nachlesung: 'Nachlesung (Sauvola 40 px) wie bis 07.12. in der App' }),
     '  Neue Grüns – welche Leser stimmten überein:', zaehle(gueltig.flatMap((e) => e.icdNeuAus)),
     '  B1 Urteile:', zaehle(gueltig.map((e) => e.b1Urteil)),
     '  Fälle mit 32 px falsch und sauber – was liest B1?', zaehle(gueltig.map((e) => e.fall32).filter(Boolean)),
     '  Gleicher FALSCHER Code bei zwei Lesern (Paare):', zaehle(gueltig.flatMap((e) => e.icdFehlerPaare)),
     '  B1 Zeilen je Foto:', zaehle(gueltig.map((e) => `${e.b1Zeilen} Zeilen`)),
     '  Datum:',
-    szen(zd, { heute: 'Erstlesung (64/48/D1)', a: 'a: Schatten statt 64 px', b: 'b: Schatten als 4. Leser' }),
+    szen(zd, { heute: 'App (64/48/D1)', a: 'a: Schatten statt 64 px', b: 'b: Schatten als 4. Leser', nachlesung: 'Nachlesung (Sauvola 40 px) wie bis 07.12. in der App' }),
     '  Schatten Urteile:', zaehle(gueltig.map((e) => e.schattenUrteil)),
     '  Verworfene Lesungen (< 20 %), ohne Schwelle gedeutet:', zaehle(gueltig.flatMap((e) => e.verworfen)),
     '  Gleiches FALSCHES Datum bei zwei Lesern (Paare):', zaehle(gueltig.flatMap((e) => e.datumFehlerPaare)),
     `  Datums-Grüns heute: ${gueltig.filter((e) => e.gruenD).length}, davon D1 einer der übereinstimmenden Leser: ${gueltig.filter((e) => e.d1InGruen).length}, `
       + `ohne D1 nicht grün: ${gueltig.filter((e) => e.d1Noetig).length}`,
     '  Schatten-Datum Zeilen je Foto:', zaehle(gueltig.map((e) => `${e.datumZeilen} Zeilen`)),
+    `  Gruppe (Nachrechnung gleich wie App: ${gueltig.filter((e) => e.gruppeNachrechnungOk).length}/${gueltig.length}):`,
+    szen(zg, { heute: 'App (32/48/D1)', nachlesung: 'Nachlesung (Sauvola 40 px) wie bis 07.12. in der App' }),
+    `  Nachlesung ausgelöst – ICD ${ausgeloest.icd}, Datum ${ausgeloest.datum}, Gruppe ${ausgeloest.gruppe} Fotos`,
   ].join('\n');
 }
 

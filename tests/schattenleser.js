@@ -4,6 +4,8 @@
 //   B1:    ICD-Ausschnitt wie der 48-px-Leser (Farbe an, 48 px), aber in Zeilen
 //          zerlegt und jede Zeile einzeln mit PSM 7 gelesen
 //   Datum: Datumsausschnitt wie der 64-px-Leser (Farbe aus, 64 px), ebenso zeilenweise
+//   Nachlesung: ICD, Datum und Gruppe mit 40 px, ohne Zeichenliste und mit Sauvola-
+//          Schwellwert – bis 07.12.2026 in der App, jetzt nur noch hier gemessen
 // Zur Kontrolle wird der 48-px-ICD-Ausschnitt auch genau wie in der App gelesen:
 // Stimmt dieser Text mit dem der App überein, ist der Nachbau gleich.
 // Rückgabe nur an die Auswertungsseite; dort werden nur Zähler angezeigt.
@@ -121,6 +123,27 @@ export async function liesSchatten(datei) {
     bilder.push(icdMitLinien);
     const mitLinien = await erkennung.lies(icdMitLinien, { psm: '6', woerter: false });
 
+    // Nachlesung wie früher in der App: derselbe 40-px-Ausschnitt, aber Sauvola statt Otsu.
+    // Datum und Gruppe ebenso. Ob sie gezählt wird, entscheidet die Auswertung (nur bei
+    // unsicherem Feld ohne Widerspruch, wie damals in ablauf.js).
+    const sauvola = async (bild) => {
+      const r = await erkennung.lies(bild, { psm: '6', zeichen: '', woerter: false, sauvola: true });
+      return { text: r.text.trim(), konfidenz: r.konfidenz };
+    };
+    const nachDatumBild = ausschnitt(gerade, inPixel(lage.bereiche.datum, W, H), {
+      farbeAus: true, linien: false, schrifthoehe: 40, ersatzFaktor: ersatz,
+    });
+    bilder.push(nachDatumBild);
+    const nachGruppeBild = ausschnitt(gerade, inPixel(lage.bereiche.gruppe, W, H), {
+      farbeAus: true, linien: true, innenKasten: true, schrifthoehe: 40, ersatzFaktor: ersatz,
+    });
+    bilder.push(nachGruppeBild);
+    const nachlesung = {
+      icd: await sauvola(icdMitLinien),
+      datum: await sauvola(nachDatumBild),
+      gruppe: await sauvola(nachGruppeBild),
+    };
+
     // Datum: Ausschnitt genau wie der 64-px-Leser der App, zeilenweise ohne Zeichenliste
     const datumBild = ausschnitt(gerade, inPixel(lage.bereiche.datum, W, H), {
       farbeAus: true, linien: true, innenKasten: false, schrifthoehe: 64, ersatzFaktor: ersatz,
@@ -128,7 +151,7 @@ export async function liesSchatten(datei) {
     bilder.push(datumBild);
     const datum = await liesZeilenweise(erkennung, datumBild, '');
 
-    return { kontrolleIcd48: kontrolle.text.trim(), b1, mitLinien, datum, lageSicher: lage.lageSicher };
+    return { kontrolleIcd48: kontrolle.text.trim(), b1, mitLinien, nachlesung, datum, lageSicher: lage.lageSicher };
   } finally {
     if (erkennung) await erkennung.beende();
     for (const b of bilder) verwerfe(b);

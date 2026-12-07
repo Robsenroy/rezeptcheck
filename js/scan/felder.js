@@ -2,7 +2,32 @@
 // Diese Datei kennt keine Oberfläche und kein Bild: Sie bekommt Wörter mit
 // Positionen und liefert Werte. Dadurch lässt sie sich mit Node testen.
 
-import { formatiereIcd, icdSchluessel, zerlegeIcdText } from '../icdPruefung.js';
+import { zerlegeIcdText } from '../icdPruefung.js';
+
+// --- ICD-Angaben vergleichbar machen -------------------------------------------
+// Diese Helfer gehören zum Scan, nicht zur Diagnoseprüfung: icdPruefung.js bleibt
+// unverändert. Ein Fund aus zerlegeIcdText hat code, kreuz, stern, kennzeichen,
+// seite und roh (der gelesene Treffer).
+
+// „!“ (Sekundärkennzeichen) kann im Treffer nur bei den Zusatzzeichen stehen;
+// zerlegeIcdText liefert es nicht als eigenes Feld, daher der Blick in „roh“.
+function hatAusrufezeichen(c) {
+  return c.ausrufezeichen ?? String(c.roh ?? '').includes('!');
+}
+
+// Ein Code als Text mit allen Zusätzen, z. B. "E11.74† G R".
+export function formatiereIcd(c) {
+  const zusatz = (c.kreuz ? '†' : '') + (c.stern ? '*' : '') + (hatAusrufezeichen(c) ? '!' : '');
+  return [c.code + zusatz, c.kennzeichen, c.seite].filter(Boolean).join(' ');
+}
+
+// Vergleichsschlüssel für ein ganzes ICD-Feld: alle Codes samt †, *, !, Kennzeichen
+// und Seite, sortiert. null, wenn etwas nicht als gültiger Code lesbar ist.
+export function icdSchluessel(text) {
+  const { funde, ungueltig, unerkannt } = zerlegeIcdText(text);
+  if (!funde.length || ungueltig.length || unerkannt.length) return null;
+  return [...new Set(funde.map(formatiereIcd))].sort().join(' | ');
+}
 
 // --- Wörter aus den Tesseract-Blöcken ------------------------------------------
 

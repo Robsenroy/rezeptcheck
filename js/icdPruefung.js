@@ -87,7 +87,6 @@ export function zerlegeIcdText(text) {
       code: punkt ? `${buchstabe}${zahl}.${nachkomma}` : `${buchstabe}${zahl}`,
       kreuz: zeichen.includes("†") || zeichen.includes("+"),
       stern: zeichen.includes("*"),
-      ausrufezeichen: zeichen.includes("!"),
       kennzeichen: sicherheit ?? null, // G/V/Z/A = Diagnosesicherheit
       seite: seite ?? null,            // L/R/B
       roh,
@@ -95,17 +94,6 @@ export function zerlegeIcdText(text) {
   }
   rest(t.slice(letztesEnde));
   return { funde, ungueltig, unerkannt };
-}
-
-export function formatiereIcd(c) {
-  const zusatz = (c.kreuz ? '†' : '') + (c.stern ? '*' : '') + (c.ausrufezeichen ? '!' : '');
-  return [c.code + zusatz, c.kennzeichen, c.seite].filter(Boolean).join(' ');
-}
-
-export function icdSchluessel(text) {
-  const { funde, ungueltig, unerkannt } = zerlegeIcdText(text);
-  if (!funde.length || ungueltig.length || unerkannt.length) return null;
-  return [...new Set(funde.map(formatiereIcd))].sort().join(' | ');
 }
 
 export function codesAusText(text) {
