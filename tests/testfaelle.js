@@ -346,7 +346,7 @@ export function fuehreAlleTestsAus(echteRegeln) {
   }
 
   // Scan: Felder deuten (erfundene Werte, keine Fotos)
-  ergebnisse.push(...fuehreFelderTestsAus());
+  ergebnisse.push(...fuehreFelderTestsAus(echteRegeln));
 
   return ergebnisse;
 }

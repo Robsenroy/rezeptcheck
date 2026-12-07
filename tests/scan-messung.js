@@ -4,15 +4,30 @@
 // verhindert, und was wäre ohne einen der Leser herausgekommen.
 // Ausgabe enthält nur Zähler und Lesernamen – keine Codes, kein Datum, keinen Text.
 
+import { icdSchluessel } from '../js/icdPruefung.js';
 import { deuteIcd, deuteDatum, waehleIcdKonsens, waehleKonsens } from '../js/scan/felder.js';
 
 // Reihenfolge wie in ablauf.js: Ausschnitt-Variante 1, Variante 2, Durchgang 1
 export const LESER = {
-  icd: ['32 px', '48 px', 'Durchgang 1'],
-  datum: ['64 px', '48 px', 'Durchgang 1'],
+  icd: ['32 px', '48 px', 'Durchgang 1', 'Nachlesung'],
+  datum: ['64 px', '48 px', 'Durchgang 1', 'Nachlesung'],
 };
 
-export const schluesselIcd = (codes) => [...new Set(codes ?? [])].sort().join(' ');
+// Drei automatische Scan-Felder pro Foto. Lesefehler und abgelehnte Fotos
+// bleiben im Nenner. Eine unsichere Lesung fordert grundsätzlich einen Abgleich.
+export function scanBilanz(ergebnisse) {
+  const bilanz = { gesamt: ergebnisse.length, richtig: 0, nachsehen: 0, falschSicher: 0, falschesEinzelfeld: 0 };
+  for (const e of ergebnisse) {
+    const felder = ['datum', 'icd', 'gruppe'].map((name) => e.felder?.[name]);
+    const fehlt = felder.some((f) => !f?.sicher);
+    const falsch = felder.some((f) => f?.sicher && f.urteil !== 'richtig');
+    if (falsch) bilanz.falschesEinzelfeld++;
+    if (fehlt) bilanz.nachsehen++;
+    else if (falsch) bilanz.falschSicher++;
+    else bilanz.richtig++;
+  }
+  return bilanz;
+}
 
 // Gründe einer unsauberen ICD-Lesung in feste Kategorien übersetzen (ohne Werte)
 function icdKategorien(k) {
@@ -49,7 +64,7 @@ export function icdLesungen(feldtexte, { erstesZeichenSauber = false } = {}) {
     }
     return {
       name: LESER.icd[i] ?? `Leser ${i + 1}`, kandidat: k, verworfen: false,
-      wert: hat ? schluesselIcd(k.codes) : null, sauber: hat && Boolean(k.sicher),
+      wert: hat ? icdSchluessel(k.wert) : null, sauber: hat && Boolean(k.sicher),
       kategorien: hat && !k.sicher ? icdKategorien(k) : [],
     };
   });
@@ -73,7 +88,7 @@ export function datumLesungen(feldtexte, heute, { ohneSchwelle = false } = {}) {
 function konsens(feld, lesungen) {
   if (feld === 'icd') {
     const k = waehleIcdKonsens(lesungen.map((l) => l.kandidat));
-    return { wert: k.codes?.length ? schluesselIcd(k.codes) : null, sicher: Boolean(k.sicher) };
+    return { wert: k.codes?.length ? icdSchluessel(k.wert) : null, sicher: Boolean(k.sicher) };
   }
   const k = waehleKonsens(lesungen.filter((l) => !l.verworfen).map((l) => l.kandidat));
   return { wert: k.wert || null, sicher: Boolean(k.sicher) };
@@ -143,7 +158,7 @@ export function zaehleSzenarien(eintraege, namenListe) {
 // Ein Feld eines Fotos vermessen.
 //   soll: Vergleichsschlüssel des Sollwerts; ist: r.felder[feld] aus der App
 export function messeFeld(feld, lesungen, soll, ist, lageSicher) {
-  const istWert = feld === 'icd' ? (ist.codes?.length ? schluesselIcd(ist.codes) : null) : (ist.wert || null);
+  const istWert = feld === 'icd' ? (ist.codes?.length ? icdSchluessel(ist.wert) : null) : (ist.wert || null);
   const k = konsens(feld, lesungen);
   const ergebnis = {
     // Nachrechnung muss mit der App übereinstimmen, sonst ist die Messung wertlos

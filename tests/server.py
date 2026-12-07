@@ -7,13 +7,12 @@ Wie `python -m http.server`, aber
 
 Aufruf im Ordner rezeptcheck:  python tests/server.py 8765
 """
+import argparse
 import http.server
 import pathlib
-import sys
 from functools import partial
 
 ORDNER = pathlib.Path(__file__).resolve().parent.parent
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -31,7 +30,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class AppHandler(Handler):
+    """Zeigt in der Vorschau ausschließlich die Dateien der App."""
+    def send_head(self):
+        ziel = pathlib.Path(self.translate_path(self.path)).resolve()
+        try:
+            pfad = ziel.relative_to(ORDNER)
+        except ValueError:
+            self.send_error(404)
+            return None
+        if pfad == pathlib.Path(".") and (ORDNER / "index.html").is_file():
+            return super().send_head()
+        dateien = {"index.html", "regeln.json", "style.css", "sw.js", "manifest.webmanifest"}
+        if ziel.is_file() and (pfad.as_posix() in dateien or pfad.parts[0] in {"js", "icons", "vendor"}):
+            return super().send_head()
+        self.send_error(404)
+        return None
+
+
 if __name__ == "__main__":
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=str(ORDNER)))
-    print(f"Rezeptcheck: http://localhost:{PORT}/  (Strg+C beendet)")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int, nargs="?", default=8765)
+    parser.add_argument("--nur-app", action="store_true", help="Vorschau ohne Testdaten und Verzeichnislisten")
+    args = parser.parse_args()
+    handler = AppHandler if args.nur_app else Handler
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), partial(handler, directory=str(ORDNER)))
+    print(f"Rezeptcheck: http://localhost:{args.port}/  (Strg+C beendet)")
     server.serve_forever()

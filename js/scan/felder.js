@@ -2,7 +2,7 @@
 // Diese Datei kennt keine Oberfläche und kein Bild: Sie bekommt Wörter mit
 // Positionen und liefert Werte. Dadurch lässt sie sich mit Node testen.
 
-import { zerlegeIcdText } from '../icdPruefung.js';
+import { formatiereIcd, icdSchluessel, zerlegeIcdText } from '../icdPruefung.js';
 
 // --- Wörter aus den Tesseract-Blöcken ------------------------------------------
 
@@ -302,7 +302,9 @@ export function waehleGruppe(kandidaten) {
     return { wert: '', sicher: false, grund: `widersprüchlich gelesen: ${buchstaben.map((b) => `${b}F`).join(' / ')}` };
   }
   const wert = `${buchstaben[0]}F`;
-  if (mit.length < 2) return { wert, sicher: false, grund: 'nur einmal gelesen – bitte prüfen' };
+  // Wort und Einzelzeichen aus demselben Kasten sind eine Bildquelle.
+  const quellen = new Set(mit.map((k) => k.quelle ?? k));
+  if (quellen.size < 2) return { wert, sicher: false, grund: 'nur aus einer Bildvariante gelesen – bitte prüfen' };
   return { wert, sicher: true, grund: '' };
 }
 
@@ -357,21 +359,18 @@ export function korrigiereErstesZeichen(text) {
 export function waehleIcdKonsens(kandidaten) {
   const mitCodes = kandidaten.filter((k) => k.codes?.length);
   if (!mitCodes.length) return kandidaten.find((k) => k.grund) ?? { wert: '', codes: [], sicher: false, grund: 'kein ICD-Code erkannt' };
-  const schluessel = (k) => [...new Set(k.codes)].sort().join(' ');
-  const gruppen = new Map();
-  for (const k of mitCodes) gruppen.set(schluessel(k), [...(gruppen.get(schluessel(k)) ?? []), k]);
-  // Häufigste Code-Menge; bei Gleichstand die mit den meisten Codes
-  const [, liste] = [...gruppen.entries()].sort((a, b) => b[1].length - a[1].length || b[1][0].codes.length - a[1][0].codes.length)[0];
-  const vertreter = liste.find((k) => k.sicher) ?? liste[0];
-  if (gruppen.size > 1) {
-    return { ...vertreter, sicher: false, grund: `unterschiedlich gelesen (${gruppen.size} Varianten) – bitte prüfen` };
+  const schluessel = new Set(mitCodes.map((k) => icdSchluessel(k.wert)));
+  if (schluessel.size > 1 || schluessel.has(null)) {
+    return { wert: '', codes: [], sicher: false, widerspruch: true,
+      grund: 'Codes oder Zusatzkennzeichen unterschiedlich gelesen – bitte vom Rezept übernehmen.' };
   }
-  const sauber = liste.filter((k) => k.sicher).length;
+  const vertreter = mitCodes.find((k) => k.sicher) ?? mitCodes[0];
+  const sauber = mitCodes.filter((k) => k.sicher).length;
   if (sauber >= 2) return { ...vertreter, sicher: true, grund: '' };
   return {
     ...vertreter,
     sicher: false,
-    grund: vertreter.grund || (liste.length < 2 ? 'nur einmal gelesen – bitte prüfen' : 'nur einmal sauber gelesen – bitte prüfen'),
+    grund: vertreter.grund || (mitCodes.length < 2 ? 'nur einmal gelesen – bitte prüfen' : 'nur einmal sauber gelesen – bitte prüfen'),
   };
 }
 
@@ -388,7 +387,7 @@ export function deuteIcd(text) {
   for (const roh of z.ungueltig) {
     const m = roh.replace(/\s/g, '').match(/^([A-Z])(\d{2})(\d{1,2})([†+*!]*)$/);
     if (m) {
-      codes.push({ code: `${m[1]}${m[2]}.${m[3]}`, kreuz: /[†+]/.test(m[4]), stern: m[4].includes('*'), kennzeichen: null, seite: null });
+      codes.push({ code: `${m[1]}${m[2]}.${m[3]}`, kreuz: /[†+]/.test(m[4]), stern: m[4].includes('*'), ausrufezeichen: m[4].includes('!'), kennzeichen: null, seite: null });
       gruende.push(`Punkt in „${roh}“ ergänzt`);
     } else {
       gruende.push(`„${roh}“ ist kein gültiger Code`);
@@ -396,7 +395,7 @@ export function deuteIcd(text) {
   }
   for (const r of z.unerkannt) gruende.push(`„${r}“ nicht erkannt`);
   if (!codes.length) return { wert: '', codes: [], sicher: false, grund: gruende.join('; ') || 'kein ICD-Code erkannt' };
-  const wert = codes.map((c) => `${c.code}${c.kreuz ? '†' : ''}${c.stern ? '*' : ''}${c.kennzeichen ? ` ${c.kennzeichen}` : ''}${c.seite ? ` ${c.seite}` : ''}`).join(' ');
+  const wert = codes.map(formatiereIcd).join(' ');
   return { wert, codes: codes.map((c) => c.code), sicher: gruende.length === 0, grund: gruende.join('; ') };
 }
 

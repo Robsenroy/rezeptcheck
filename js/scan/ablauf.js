@@ -20,7 +20,7 @@ import {
 } from './felder.js';
 
 const ZEICHEN = {
-  icd: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.*†+',
+  icd: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.*†+!',
   gruppe: 'DFNQ',   // nur DF, NF, QF; UI1/UI2 werden nicht gescannt
 };
 
@@ -66,11 +66,42 @@ function ersatzFaktor(worte, kleinFaktor) {
   return zeichenVoll > 0 ? Math.min(4, Math.max(0.3, SCHRIFTHOEHE / zeichenVoll)) : null;
 }
 
+// Eine bewusst aufgenommene Nahaufnahme gehört zum bereits geöffneten Rezept.
+export async function liesIcdNahaufnahme(datei) {
+  const voll = await ladeFoto(datei);
+  try {
+    return await liesIcdBild(voll);
+  } finally {
+    verwerfe(voll);
+  }
+}
+
+export async function liesIcdBild(voll) {
+  let erkennung;
+  try {
+    erkennung = await oeffneErkennung();
+    const lesungen = [];
+    for (const variante of [{ seite: 1100, kontrast: true, zeichen: ZEICHEN.icd }, { seite: 1600, kontrast: false, zeichen: '' }]) {
+      const { canvas } = verkleinereGrau(voll, variante.seite, { kontrast: variante.kontrast });
+      try {
+        const r = await erkennung.lies(canvas, { psm: '6', zeichen: variante.zeichen, woerter: false });
+        lesungen.push(deuteIcd(r.text));
+      } finally {
+        verwerfe(canvas);
+      }
+    }
+    return waehleIcdKonsens(lesungen);
+  } finally {
+    if (erkennung) await erkennung.beende();
+  }
+}
+
 export async function scanneRezept(datei, { heute, fortschritt = () => {}, einstellungen = {} } = {}) {
   const zeiten = {};
   const t0 = performance.now();
   const bilder = [];
   let erkennung = null;
+  let liestNach = false;
 
   try {
     fortschritt('Foto wird vorbereitet', 0);
@@ -85,7 +116,8 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     bilder.push(klein);
     zeiten.vorbereitenMs = performance.now() - t0;
 
-    erkennung = await oeffneErkennung(fortschritt);
+    erkennung = await oeffneErkennung((text, anteil) =>
+      fortschritt(liestNach ? 'Unklare Felder werden im selben Foto nachgelesen' : text, anteil));
     zeiten.ladenMs = erkennung.ladeMs;
 
     fortschritt('Rezept wird gelesen', 0.3);
@@ -132,20 +164,22 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     const vDatum = await liesFeld('datum', lage.bereiche.datum, { psm: '6', zeichen: '', varianten: SCHRIFT.datum });
     const d1Datum = imBereich(lage.bereiche.datum);
     vDatum.push({ art: 'durchgang1', text: d1Datum });
-    const datum = waehleKonsens([
+    const datumsLesungen = [
       ...vDatum.filter((v) => !v.art && (v.konfidenz ?? 0) >= 20).map((v) => deuteDatum(v.text, heute)),
       deuteDatum(d1Datum, heute),
-    ]);
+    ];
+    const datum = waehleKonsens(datumsLesungen);
 
     // ICD: dreimal lesen (Ausschnitt mit/ohne Formularfarbe, Durchgang 1); sicher nur,
     // wenn mindestens zwei saubere Lesungen dieselben Codes ergeben und keine andere.
     const bIcd = icdBereich(lage);
     const vIcd = await liesFeld('icd', bIcd, { psm: '6', zeichen: ZEICHEN.icd, varianten: SCHRIFT.icd });
     const d1Icd = imBereich(bIcd);
-    const icd = waehleIcdKonsens([
+    const icdLesungen = [
       ...vIcd.map((v) => deuteIcd(v.text)),
       deuteIcd(d1Icd),
-    ]);
+    ];
+    const icd = waehleIcdKonsens(icdLesungen);
     vIcd.push({ art: 'durchgang1', text: d1Icd });
 
     // Gruppe: Kasteninneres auf feste Schrifthöhe; Zeichen zusammenschieben (ein Zeichen
@@ -168,22 +202,63 @@ export async function scanneRezept(datei, { heute, fortschritt = () => {}, einst
     }
     gruppenLesungen.push({ art: 'durchgang1', text: imBereich(lage.bereiche.gruppe) });
     feldtexte.gruppe = gruppenLesungen;
-    const gruppe = waehleGruppe(gruppenLesungen.map((l) => deuteGruppe(l.text)));
+    const gruppenKandidaten = gruppenLesungen.map((l) => ({
+      ...deuteGruppe(l.text), quelle: l.art === 'durchgang1' ? 'blatt' : l.farbeAus ? '32px' : '48px',
+    }));
+    const gruppe = waehleGruppe(gruppenKandidaten);
 
     const vKlar = await liesFeld('klartext', lage.bereiche.klartext, { psm: '6', linien: true, varianten: [{ farbeAus: true }] });
     const klartext = deuteKlartext(vKlar[0].text, vKlar[0].konfidenz);
 
-    zeiten.felderMs = performance.now() - tf;
-    zeiten.gesamtMs = performance.now() - t0;
-
-    // Ist die Lage der Felder unsicher, ist jedes Feld unsicher
     const felder = { datum, icd, gruppe, klartext };
-    if (!lage.lageSicher) {
+    const vorNachlesen = { datum, icd, gruppe };
+    const tn = performance.now();
+
+    // Die zweite Bildaufbereitung arbeitet auf den ursprünglichen Pixeln.
+    // Frühere Lesungen bleiben als Gegenstimmen erhalten.
+    let nachlesenFehler = false;
+    async function liesErneut(name, bereich, optionen) {
+      if (nachlesenFehler) return null;
+      liestNach = true;
+      let bild;
+      try {
+        bild = ausschnitt(gerade, inPixel(bereich, W, H), optionen);
+        const r = await erkennung.lies(bild, { psm: '6', zeichen: '', woerter: false, sauvola: true });
+        const lesung = { nachgelesen: true, text: r.text.trim(), konfidenz: r.konfidenz };
+        feldtexte[name].push(lesung);
+        return lesung;
+      } catch {
+        // Bereits erkannte Felder bleiben auch bei einem Fehler im Zusatzlauf nutzbar.
+        nachlesenFehler = true;
+        return null;
+      } finally {
+        if (bild) verwerfe(bild);
+      }
+    }
+    if (lage.lageSicher) {
+      if (!icd.sicher && !icd.widerspruch) {
+        const r = await liesErneut('icd', bIcd, { farbeAus: true, linien: false, schrifthoehe: 40, ersatzFaktor: ersatz });
+        if (r) felder.icd = waehleIcdKonsens([...icdLesungen, deuteIcd(r.text)]);
+      }
+      if (!datum.sicher && new Set(datumsLesungen.map((l) => l.wert).filter(Boolean)).size <= 1) {
+        const r = await liesErneut('datum', lage.bereiche.datum, { farbeAus: true, linien: false, schrifthoehe: 40, ersatzFaktor: ersatz });
+        if (r && r.konfidenz >= 20) felder.datum = waehleKonsens([...datumsLesungen, deuteDatum(r.text, heute)]);
+      }
+      if (!gruppe.sicher && new Set(gruppenKandidaten.map((l) => l.buchstabe).filter(Boolean)).size <= 1) {
+        const r = await liesErneut('gruppe', lage.bereiche.gruppe, { farbeAus: true, linien: true, innenKasten: true, schrifthoehe: 40, ersatzFaktor: ersatz });
+        const kandidat = deuteGruppe(r?.text);
+        if (kandidat.buchstabe) felder.gruppe = waehleGruppe([...gruppenKandidaten, { ...kandidat, quelle: 'nachlesen' }]);
+      }
+    } else {
       for (const f of Object.values(felder)) {
         if (f.sicher) { f.sicher = false; f.grund = lage.hinweis; }
       }
     }
-    return { felder, bild, zeiten, lage, winkel: d1.winkel, rohtext: d1.text, feldtexte };
+    zeiten.nachlesenMs = liestNach ? performance.now() - tn : 0;
+    zeiten.felderMs = performance.now() - tf;
+    zeiten.gesamtMs = performance.now() - t0;
+    return { felder, vorNachlesen, nachlesenFehler, bild, zeiten, lage, winkel: d1.winkel,
+      icdRahmen: inPixel(bIcd, W, H), rohtext: d1.text, feldtexte };
   } finally {
     if (erkennung) await erkennung.beende();
     for (const b of bilder) verwerfe(b);

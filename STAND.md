@@ -1,5 +1,38 @@
 # Stand Scan (Version 2) – Messungen
 
+## 04.12.2026 – automatische Nachprüfung desselben Fotos
+
+Einzelfoto-Messung mit 30 bereits verwendeten Entwicklungsfotos und dem Vergleichsdatum 03.12.2026. Der zusätzliche Lauf verarbeitet unklare Felder, wenn die Formularlage dafür ausreicht. Widersprüche bleiben zur Sichtprüfung. Eine Nahaufnahme per Kamera zählt separat.
+
+| Serie | Vollständig sicher und richtig vor / nach der Nachlesung | Weiter zum Abgleich | Vollständig sicher und falsch |
+|---|---:|---:|---:|
+| R2G | 3 → 4 von 22 | 18 | 0 |
+| Runde 1 | 1 → 1 von 8 | 7 | 0 |
+| Zusammen | 4 → 5 von 30 | 25 | 0 |
+
+18 Fotos bekamen mindestens eine zusätzliche Lesung. Ein vollständiges ICD-Feld und ein Datum wurden dadurch zusätzlich richtig bestätigt. Es gab in diesen Serien kein als sicher eingestuftes falsches Einzelfeld. Gesamtzeit im lokalen Chrome-Test auf dem PC: Median 3,31 s, 90. Perzentil 5,35 s, Maximum 8,21 s. Die Laufzeit auf dem Praxishandy ist noch offen.
+
+Für das Ein-Foto-Ziel die vollständige Erkennung von Datum, allen ICD-Codes mit Zusätzen und Gruppe gegen unabhängige Originale prüfen. Zusätzlich im Praxisvergleich je Rezept festhalten, ob eine Auskunft vom ersten Bild reichte, ein Mensch am Papier korrigierte oder wirklich ein zweites Foto aufgenommen wurde. Ein unklarer Wert allein misst keine Nachaufnahme. Teilhinweise zur Frist und der abschließende fachliche Befund sind eigene Ergebnisse.
+
+## 03.12.2026 – vollständige Codes und Ziel für den Handyscan
+
+Die erste Aufnahme wird pro Rezeptfoto bewertet. Ausstellungsdatum, alle ICD-Codes mit zugehörigen Kennzeichen und Diagnosegruppe müssen vollständig stimmen. Sobald ein Feld unsicher oder leer ist, zählt das Foto zum Nachsehen. Werden alle drei Felder als sicher übernommen und mindestens eines ist falsch, zählt es als falsch sicher. Zusätzlich werden falsche, als sicher markierte Einzelfelder auch dann gezählt, wenn ein anderes Feld zum Nachsehen führt.
+
+| Entwicklungsserie | Sicher richtig | Nachsehen | Falsch sicher | Fotos mit falschem sicheren Einzelfeld |
+|---|---:|---:|---:|---:|
+| R2G | 3/22 | 19/22 | 0/22 | 0/22 |
+| Runde 1 (einschließlich UI) | 1/8 | 7/8 | 0/8 | 0/8 |
+| Zusammen | 4/30 (13,3 %) | 26/30 (86,7 %) | 0/30 | 0/30 |
+| Ziel für neue Originale | ≥ 95 % | etwa 4 % | ≤ 1 % | separat beobachten |
+
+Vergleich gegen die hinterlegten Sollwerte am 03.12.2026, ohne technische Lesefehler. Die frühere Auswertung verglich ICD-Grundcodes. Jetzt zählen auch Kennzeichen und Seitenangaben. Beim Gruppenfeld werden Wort und erster Buchstabe aus demselben Ausschnitt als eine Quelle gezählt. Dringlichkeit, die spätere Fachprüfung und von Hand bestätigte Werte laufen außerhalb dieser Fotoquoten.
+
+Ein weiterer ICD-Leseversuch erhielt die Feldlinien und las bei 40 px Schrifthöhe ohne Zeichenfilter. Als Ersatz für den zweiten Leser änderte sich die Zahl sicher richtiger vollständiger ICD-Felder in R2G von 3 auf 4 und in Runde 1 von 3 auf 1. Er bleibt nur in der lokalen Vergleichsauswertung (`?schatten=1`).
+
+Bei unklarem ICD ist eine zweite Nahaufnahme des vollständigen Felds möglich. Sie liefert einen Vorschlag zur Bestätigung und zählt als unterstützte Eingabe. Als Nächstes dieselben Originale mit dem Praxishandy und am Drucker aufnehmen, Sollwerte unabhängig am Papier erfassen und die Zeit bis zur Bestätigung messen. Entwicklungs- und Abnahmeoriginale getrennt halten. Für die spätere Abnahme auch Nachaufnahmen, manuelle Eingaben und falsche Freigaben separat erfassen.
+
+## Messungen vom 30.11.2026
+
 Stand: 30.11.2026. Diese Datei hält fest, was gemessen wurde und welche Regeln daraus
 folgen. Sie enthält nur Zähler, keine Codes, Daten oder Texte aus Rezeptfotos.
 

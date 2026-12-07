@@ -4,6 +4,8 @@
 import {
   deuteDatum, deuteGruppe, deuteIcd, deuteKlartext, waehleKonsens, waehleGruppe, waehleIcdKonsens, bestimmeLage, MODELL, passtZu,
 } from '../js/scan/felder.js';
+import { hinweiseZumScan } from '../js/pruefung.js';
+import { scanBilanz } from './scan-messung.js';
 import { aufloesungReicht } from '../js/scan/bild.js';
 
 // Mehrere Lesungen des ICD-Feldes deuten und zusammenführen
@@ -33,7 +35,20 @@ function synthetischeWorte(namen, { sx = 0.9, sy = 0.92, dx = 3, dy = -2 } = {},
   });
 }
 
+const scanFelder = (wert, sicher = true) => ({
+  datum: { wert, sicher }, icd: { wert: '', sicher: false }, gruppe: { wert: '', sicher: false },
+});
 const FAELLE = [
+  ['E1', 'Ein Foto: abgelaufene Frist auch bei unklarem ICD erkennbar', (regeln) =>
+    hinweiseZumScan(scanFelder('01.10.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('Frist überschritten')), true],
+  ['E2', 'Ein Foto: Frist hängt vom noch offenen Dringlichkeitskreuz ab', (regeln) =>
+    hinweiseZumScan(scanFelder('07.11.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('nur ohne Dringlichkeitskreuz')), true],
+  ['E3', 'Ein Foto: Frist in beiden Fällen eingehalten', (regeln) =>
+    hinweiseZumScan(scanFelder('25.11.2026'), regeln, '2026-11-28', HEUTE).some((t) => t.includes('innerhalb beider Fristen')), true],
+  ['E4', 'Unsicheres Datum liefert keine vorzeitige Fristaussage', (regeln) =>
+    hinweiseZumScan(scanFelder('01.10.2026', false), regeln, '2026-11-28', HEUTE), []],
+  ['E5', 'Weitere gleiche ICD-Lesung löst Widerspruch bei Kennzeichen nicht auf', () =>
+    icdAus('E11.74 G','E11.74 A','E11.74 G','E11.74 G').sicher, false],
   ['S1', 'Datum 24.11.26 wird 24.11.2026, sicher', () => deuteDatum('24.11.26', HEUTE), { wert: '24.11.2026', sicher: true }],
   ['S2', 'Datum ohne Punkte (241126): Wert, aber unsicher', () => deuteDatum('241126', HEUTE), { wert: '24.11.2026', sicher: false }],
   ['S3', 'Datum 31.02.26 ungültig: kein Wert', () => deuteDatum('31.02.26', HEUTE), { wert: '', sicher: false }],
@@ -84,6 +99,28 @@ const FAELLE = [
   ['S34', 'ICD: zwei gleiche Lesungen mit unerkanntem Rest (verdeckter Code) sind unsicher', () => icdAus('E11.74 66.2', 'E11.74 66.2').sicher, false],
   ['S35', 'ICD: korrigierte Codes zählen nicht als saubere Lesung', () => icdAus('E14.74 663.2', 'E14.74 663.2').sicher, false],
 
+  ['S35a', 'Widerspruch G/A bleibt in beiden Reihenfolgen leer und unsicher', () =>
+    [['G', 'A'], ['A', 'G']].every((zeichen) => {
+      const r = waehleIcdKonsens(zeichen.map((z) => deuteIcd('E11.74 ' + z)));
+      return r.widerspruch && !r.sicher && !r.wert;
+    }), true],
+  ['S35b', 'Fehlender oder anderer Zusatz widerspricht auch zwei übereinstimmenden Lesungen', () =>
+    ['G', 'A', 'V', 'Z', 'R', 'L', 'B', '†', '*', '!'].every((z) =>
+      !icdAus('E11.74', 'E11.74', 'E11.74 ' + z).sicher), true],
+  ['S35c', 'Gleiche vollständige Codes in anderer Reihenfolge, + entspricht †', () =>
+    icdAus('E11.40+ G L / G63.2*', 'G63.2* / E11.40† GL').sicher, true],
+  ['S35d', 'Kennzeichen bleiben an ihren jeweiligen Codes', () =>
+    icdAus('E11.74 G / G63.2 A', 'G63.2 G / E11.74 A').sicher, false],
+  ['S35e', 'Ausrufezeichen bleibt auch im übernommenen Text', () => deuteIcd('G63.2!').wert, 'G63.2!'],
+  ['S35f', 'Jedes Foto zählt genau einmal, auch bei Lesefehler oder falschem Einzelfeld', () => {
+    const gut = { sicher: true, urteil: 'richtig' }, falsch = { sicher: true, urteil: 'falsch' };
+    const pruefen = { sicher: false, urteil: 'richtig' };
+    const rezept = (icd, gruppe) => ({ felder: { datum: gut, icd, gruppe } });
+    return scanBilanz([rezept(gut, gut), rezept(falsch, gut), rezept(falsch, pruefen), {}]);
+  }, { gesamt: 4, richtig: 1, nachsehen: 2, falschSicher: 1, falschesEinzelfeld: 2 }],
+  ['S35g', 'Zwei Gruppenlesungen aus demselben Ausschnitt zählen als eine Stimme', () =>
+    waehleGruppe(['DF', 'D'].map((t) => ({ ...deuteGruppe(t), quelle: '32px' }))).sicher, false],
+
   // --- Schritt B: Gruppe nach erstem Buchstaben ------------------------------------------
   ['S36', 'Gruppe: „D“ allein wird DF, aber eine Lesung ist unsicher', () => gruppeAus('D'), { wert: 'DF', sicher: false }],
   ['S37', 'Gruppe: zwei Lesungen D und DF ergeben DF, sicher', () => gruppeAus('D', 'DF', ''), { wert: 'DF', sicher: true }],
@@ -109,10 +146,10 @@ const FAELLE = [
   }, true],
 ];
 
-export function fuehreFelderTestsAus() {
+export function fuehreFelderTestsAus(regeln) {
   return FAELLE.map(([nr, name, f, soll]) => {
     let ist;
-    try { ist = f(); } catch (e) { ist = `Fehler: ${e.message}`; }
+    try { ist = f(regeln); } catch (e) { ist = `Fehler: ${e.message}`; }
     const istVergleich = typeof soll === 'object' && soll !== null && !Array.isArray(soll) && typeof ist === 'object' && ist !== null
       ? Object.fromEntries(Object.keys(soll).map((k) => [k, ist[k]]))
       : ist;

@@ -12,7 +12,7 @@ import { ladeFoto, verkleinereGrau, drehe, ausschnitt, verwerfe, LANGE_SEITE, SC
 import { oeffneErkennung } from '../js/scan/ocr.js';
 import { worteAus, bestimmeLage } from '../js/scan/felder.js';
 
-const ZEICHEN_ICD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.*†+'; // wie ablauf.js
+const ZEICHEN_ICD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.*†+!'; // wie ablauf.js
 
 // --- Kopien aus ablauf.js (dort nicht exportiert) ------------------------------------
 function inPixel(b, breite, hoehe, zugabe = 0.6) {
@@ -113,6 +113,14 @@ export async function liesSchatten(datei) {
     const kontrolle = await erkennung.lies(icdBild, { psm: '6', zeichen: ZEICHEN_ICD, woerter: false });
     const b1 = await liesZeilenweise(erkennung, icdBild, ZEICHEN_ICD);
 
+    // Alternative für den zweiten ICD-Leser: Formularlinien erhalten und
+    // Zwischenräume sowie Zusatzzeichen ohne Zeichenfilter erkennen lassen.
+    const icdMitLinien = ausschnitt(gerade, inPixel(icdBereich(lage), W, H), {
+      farbeAus: true, linien: false, schrifthoehe: 40, ersatzFaktor: ersatz,
+    });
+    bilder.push(icdMitLinien);
+    const mitLinien = await erkennung.lies(icdMitLinien, { psm: '6', woerter: false });
+
     // Datum: Ausschnitt genau wie der 64-px-Leser der App, zeilenweise ohne Zeichenliste
     const datumBild = ausschnitt(gerade, inPixel(lage.bereiche.datum, W, H), {
       farbeAus: true, linien: true, innenKasten: false, schrifthoehe: 64, ersatzFaktor: ersatz,
@@ -120,7 +128,7 @@ export async function liesSchatten(datei) {
     bilder.push(datumBild);
     const datum = await liesZeilenweise(erkennung, datumBild, '');
 
-    return { kontrolleIcd48: kontrolle.text.trim(), b1, datum, lageSicher: lage.lageSicher };
+    return { kontrolleIcd48: kontrolle.text.trim(), b1, mitLinien, datum, lageSicher: lage.lageSicher };
   } finally {
     if (erkennung) await erkennung.beende();
     for (const b of bilder) verwerfe(b);

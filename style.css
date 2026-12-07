@@ -189,9 +189,21 @@ input:focus-visible,
   text-align: center;
 }
 .scan-knopf::before { content: "📷"; margin-right: 10px; }
-.unsichtbar:focus-visible + .scan-knopf { outline: 3px solid var(--blau); outline-offset: 2px; }
-.scan-knopf.beschaeftigt { opacity: 0.5; pointer-events: none; }
+.scan-datei { display: flex; align-items: center; justify-content: center; margin-top: 10px;
+  min-height: 48px; border: 2px solid var(--blau); color: var(--blau); font-size: 1.1rem; }
+.unsichtbar:disabled + label { opacity: 0.5; pointer-events: none; }
+.unsichtbar:focus-visible + label { outline: 3px solid var(--blau); outline-offset: 2px; }
+#scan-abgleich label { display: flex; align-items: center; gap: 0.6em; min-height: 48px; cursor: pointer; }
+#scan-abgleich input { flex: none; width: 24px; height: 24px; accent-color: var(--blau); }
 .scan-status { margin: 12px 0 0; font-size: 1rem; color: var(--grau); }
+#icd-original { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--rahmen); border-radius: 10px; }
+#icd-original summary { padding: 8px 0; color: var(--blau); font-weight: 700; cursor: pointer; }
+#ausschnitt-status { margin: 4px 0; font-size: 1rem; }
+#icd-lupe, #icd-uebersicht { display: block; max-width: 100%; margin: 8px auto; border: 1px solid var(--rahmen); }
+#icd-lupe { width: 100%; height: auto; max-height: 48vh; object-fit: contain; }
+#icd-uebersicht { width: auto; height: auto; max-height: 48vh; cursor: crosshair; touch-action: none; }
+#rahmen-anpassen label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+#rahmen-anpassen input { flex: 1; min-width: 0; }
 .gruppen.janein { grid-template-columns: repeat(2, 1fr); }
 .gruppen.janein label { min-height: 64px; }
 

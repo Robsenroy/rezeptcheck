@@ -109,13 +109,16 @@ Der Browser lädt die Dateien nur über eine Adresse wie `http://localhost`, nic
 per Doppelklick. Im Ordner `rezeptcheck`:
 
 ```powershell
-python -m http.server 8000
+python tests/server.py 8765
 ```
 
 Dann im Browser öffnen:
 
-- App: http://localhost:8000/
-- Tests: http://localhost:8000/tests/tests.html
+- [App mit Kamera und Bildimport](http://127.0.0.1:8765/?scan=1)
+- [Funktionstests](http://127.0.0.1:8765/tests/tests.html)
+- [Lokale Foto-Auswertung](http://127.0.0.1:8765/tests/scan-auswertung.html?ordner=R2G)
+
+Für eine reine App-Vorschau ohne Testdaten und Verzeichnislisten `python tests/server.py 8765 --nur-app` verwenden. Der Server lauscht nur auf diesem PC.
 
 Alternativ ohne Browser (braucht Node):
 
@@ -132,7 +135,7 @@ node test.mjs
 1. Auf github.com ein neues Repository anlegen, z. B. `rezeptcheck`.
    Kostenloses GitHub Pages geht nur mit **öffentlichen** Repositories. Sichtbar
    sind dann nur Programmcode und `regeln.json`, **keine Patientendaten**.
-2. Alle Dateien aus diesem Ordner hochladen („Add file“ → „Upload files“).
+2. Für GitHub Pages die versionierten Programmdateien verwenden. `beispielrezepte/` enthält lokale Testdaten und ist in `.gitignore` ausgeschlossen.
 3. Im Repository: **Settings → Pages → Branch: `main`, Ordner `/ (root)` → Save.**
 4. Nach ein bis zwei Minuten läuft die App unter
    `https://<benutzername>.github.io/rezeptcheck/`.
@@ -172,14 +175,31 @@ ohne Internet. Sie sollte einmal mit Internet geöffnet worden sein.
 - „Neues Rezept“ leert alle Felder.
 - Der Offline-Speicher (`sw.js`) enthält nur Programmdateien und `regeln.json`.
 
-## Version 2 (geplant): Rezept fotografieren
+## Rezept fotografieren oder Druckerscan öffnen
 
-- Foto mit der Handykamera, Texterkennung lokal mit Tesseract.js (Programm und
-  Sprachdaten werden mit der App ausgeliefert, nichts wird hochgeladen).
-- ICD-Codes über ihr Muster finden (`codesAusText()` erkennt schon † als +,
-  O statt 0 und mehrere Codes), Ausstellungsdatum über die Beschriftung daneben.
-- Erkannte Werte landen in den Feldern (auch „ICD-10-Codes“ und „Diagnose im
-  Klartext“, beide bearbeitbar) und müssen bestätigt werden, bevor „Prüfen“
-  möglich ist. Die Prüfung selbst bleibt `pruefeRezept()`.
-- Die Sicherheitsregel in `index.html` muss dann um `'wasm-unsafe-eval'` (für
-  Tesseract) und `blob:` (für den Worker) erweitert werden.
+In der Scan-Testversion (`?scan=1`) das ganze Blatt flach und gut beleuchtet aufnehmen.
+Am Praxis-PC kann „Scan als Bild öffnen“ auch eine lokale PNG- oder JPEG-Datei vom
+Drucker lesen. Die Erkennung läuft mit dem mitgelieferten Tesseract im Browser.
+
+Ein Foto genügt für alle automatischen Lesedurchgänge. Bei unklaren Feldern und
+verlässlich gefundener Formularlage liest die App geeignete Ausschnitte desselben
+Bilds mit einer zweiten Kontrastaufbereitung. Widersprüche bleiben zur Sichtprüfung.
+Direkt danach zeigt sie verfügbare Aussagen zu Frist und ICD. Eine zweite Aufnahme
+ist freiwillig, die markierten Angaben können auch vom Papier übernommen werden.
+
+Bei unklarem ICD zeigt die App den verwendeten Ausschnitt des ersten Fotos vergrößert.
+Unter „Rahmen anpassen“ lässt er sich auf dem Rezept verschieben und in Breite und Höhe ändern.
+„Diesen Ausschnitt erneut lesen“ erzeugt einen ICD-Vorschlag zum Abgleich. Das Foto bleibt für
+das aktuelle Rezept im Arbeitsspeicher. Beim Prüfen, bei „Neues Rezept“, beim nächsten
+Ganzseitenfoto oder beim Verlassen der Seite wird es freigegeben.
+
+Die App übernimmt Ausstellungsdatum, ICD-Codes mit Zusatzkennzeichen und die
+Diagnosegruppe (DF, NF, QF). Bei abweichenden ICD-Lesungen bleibt das Feld leer.
+Der Empfang kann die Codes eintragen oder alle Codezeilen desselben Rezepts
+aus der Nähe fotografieren. Die Nahaufnahme ändert nur den ICD-Vorschlag.
+Datum und Diagnosegruppe bleiben für dieses Rezept erhalten.
+
+Das Dringlichkeitskreuz auf dem Papier abgleichen und Ja oder Nein wählen.
+Bei unsicheren Feldern den Abgleich bestätigen. „Werte stimmen – prüfen“ startet
+die Prüfung von Frist und Diagnose. Die Scan-Auswertung misst die drei automatisch
+gelesenen Felder vor jeder Korrektur. Kennzahlen und Bildserien stehen in [STAND.md](STAND.md).

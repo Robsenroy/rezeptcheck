@@ -43,6 +43,8 @@ export async function oeffneErkennung(fortschritt = () => {}) {
     await worker.setParameters({
       tessedit_pageseg_mode: einstellungen.psm ?? PSM_STANDARD,
       tessedit_char_whitelist: einstellungen.zeichen ?? '',
+      // 2 = lokaler Sauvola-Schwellwert, 0 = bisheriger globaler Otsu-Schwellwert.
+      thresholding_method: einstellungen.sauvola ? '2' : '0',
     });
     const optionen = einstellungen.drehenAuto
       ? { rotateAuto: true }

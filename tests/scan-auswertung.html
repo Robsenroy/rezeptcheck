@@ -18,6 +18,12 @@
   <p><button type="button" id="start">Auswertung starten</button></p>
   <p id="zusammenfassung">Noch nicht gestartet.</p>
 
+  <h2>Erkennungsziel je Rezeptfoto</h2>
+  <p>Gezählt werden Ausstellungsdatum, vollständige ICD-Codes mit Zusätzen und Diagnosegruppe.
+    Ziel sind mindestens 95 % sicher richtige Vorschläge, etwa 4 % zum Nachsehen und höchstens 1 % falsch als sicher.
+    Das Ergebnis umfasst alle automatischen Lesungen desselben Fotos. Ein verbleibendes unsicheres Feld zählt zum Nachsehen. Zusätzliche Aufnahmen sind eine eigene Kennzahl und lassen sich nur im Praxisablauf messen. Dringlichkeit und Behandlungsentscheidung werden separat geprüft.</p>
+  <p id="zielwerte" aria-live="polite"></p>
+
   <h2>Stufe 2 – Felder gegen sollwerte.txt</h2>
   <p class="klein">richtig / falsch / nicht gefunden; dahinter ob die App den Wert als sicher oder unsicher (gelb) einstufen würde.
     Klartext gilt ab 90 % Übereinstimmung als richtig.</p>

@@ -2,7 +2,7 @@
 // Die eigentlichen Regeln stehen in pruefung.js und icdPruefung.js, nicht hier.
 
 import { ladeRegeln } from './regeln.js';
-import { pruefeRezept } from './pruefung.js';
+import { hinweiseZumScan, pruefeRezept } from './pruefung.js';
 import { heuteLokal, isoDatum, formatDatum, formatDatumLang, parseDatum } from './datum.js';
 import { richteScanEin, scanZuruecksetzen } from './scan/oberflaeche.js';
 
@@ -34,7 +34,8 @@ async function start() {
 
 // Prüfen-Knopf: ohne einwandfreie Regeln nie aktiv
 function aktualisiereKnopf() {
-  knopfPruefen.disabled = !regeln;
+  knopfPruefen.disabled = !regeln || formular.inert || (scanModus && !formular.elements.dringlich.value)
+    || (!$('scan-abgleich').hidden && !$('scan-bestaetigt').checked);
   knopfPruefen.textContent = scanModus ? 'Werte stimmen – prüfen' : 'Prüfen';
 }
 
@@ -81,8 +82,10 @@ function leseEingabe() {
 
 formular.addEventListener('submit', (ereignis) => {
   ereignis.preventDefault();
-  if (!regeln || knopfPruefen.disabled) return;
+  aktualisiereKnopf();
+  if (knopfPruefen.disabled) return;
   const eingabe = leseEingabe();
+  scanZuruecksetzen();
   // "heute" bei jedem Klick neu bestimmen (die App kann über Nacht offen bleiben)
   zeigeErgebnis(pruefeRezept(eingabe, regeln, heuteLokal()), eingabe);
 });
@@ -174,6 +177,8 @@ function entferneMarkierungen() {
 
 // Sobald sich eine Eingabe ändert, ist das alte Ergebnis nicht mehr gültig.
 function ergebnisVerbergen() {
+  $('scan-auskunft').hidden = true;
+  $('scan-aussagen').replaceChildren();
   ergebnisFeld.hidden = true;
   ergebnisFeld.replaceChildren();
   entferneMarkierungen();
@@ -183,6 +188,10 @@ formular.addEventListener('change', ergebnisVerbergen);
 
 // Wer ein gelb markiertes Feld ändert, hat es angesehen: Markierung weg.
 function feldBearbeitet(ereignis) {
+  if (ereignis.target.type === 'file') return;
+  if (['icd', 'ausstellungsdatum', 'diagnosegruppe'].includes(ereignis.target.name)) {
+    $('scan-bestaetigt').checked = false;
+  }
   const feld = ereignis.target.closest('.feld');
   if (feld) entferneScanHinweis(feld);
   aktualisiereKnopf();
@@ -194,11 +203,11 @@ formular.addEventListener('change', feldBearbeitet);
 // felder: { datum, icd, gruppe, klartext } je { wert, sicher, grund } (siehe scan/ablauf.js)
 
 function uebernehmeScan(felder) {
-  formular.reset();
-  $('behandlungsbeginn').value = isoDatum(heuteLokal());
-  ergebnisVerbergen();
-  entferneAlleScanHinweise();
-  scanModus = true;
+  const hinweise = hinweiseZumScan(felder, regeln, $('behandlungsbeginn').value, heuteLokal());
+  $('scan-aussagen').replaceChildren(...hinweise.map((text) => neu('li', null, text)));
+  $('scan-auskunft').hidden = !hinweise.length;
+  $('icd-detail').hidden = scannerBetrieb || felder.icd.sicher;
+  $('scan-abgleich').hidden = felder.datum.sicher && felder.icd.sicher && felder.gruppe.sicher;
 
   // Ausstellungsdatum
   const d = parseDatum(felder.datum.wert);
@@ -206,11 +215,12 @@ function uebernehmeScan(felder) {
   if (!d.ok) scanHinweis('ausstellungsdatum', 'Datum nicht erkannt – bitte vom Rezept eintragen.');
   else if (!felder.datum.sicher) scanHinweis('ausstellungsdatum', 'Datum unsicher gelesen – bitte mit dem Rezept vergleichen.');
 
-  // ICD: nur sauber erkannte Codes; unlesbare Reste wurden verworfen
+  // Widersprüche leer lassen, unsichere Vorschläge kennzeichnen.
   $('icd').value = felder.icd.wert;
-  if (!felder.icd.wert) scanHinweis('icd', 'Kein ICD-Code erkannt – bitte vom Rezept eintragen.');
+  if (felder.icd.widerspruch) scanHinweis('icd', felder.icd.grund);
+  else if (!felder.icd.wert) scanHinweis('icd', 'Kein ICD-Code erkannt – bitte vom Rezept eintragen.');
   else if (!felder.icd.sicher) {
-    scanHinweis('icd', 'Nicht alles war lesbar; eingetragen sind nur sicher erkannte Codes – bitte mit dem Rezept vergleichen.');
+    scanHinweis('icd', 'ICD-Vorschlag unsicher. Bitte alle Codes und Zusatzkennzeichen mit dem Rezept vergleichen.');
   }
 
   // Diagnosegruppe (der Scan erkennt nur DF, NF, QF)
@@ -222,10 +232,6 @@ function uebernehmeScan(felder) {
 
   // Klartext wird nicht gelesen, sondern von Hand eingetragen
   scanHinweis('klartext', 'Wird nicht vom Foto gelesen – bitte von Hand eintragen, falls auf dem Rezept.', true);
-
-  // Dringlich: wird nicht gelesen. Wie bei der Handeingabe ist „Nein“ vorgewählt
-  // (formular.reset() oben), weil dringliche Rezepte in der Praxis kaum vorkommen.
-  scanHinweis('dringlich', '„Nein“ ist vorgewählt – bei Kreuz auf dem Rezept „Ja“ tippen.', true);
 
   aktualisiereKnopf();
   formular.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -258,12 +264,15 @@ function leereFormular() {
   ergebnisVerbergen();
   entferneAlleScanHinweise();
   scanModus = false;
+  $('icd-detail').hidden = true;
+  $('scan-abgleich').hidden = true;
   aktualisiereKnopf();
 }
 
 $('neu').addEventListener('click', () => {
   leereFormular();
   scanZuruecksetzen();
+  if (scannerBetrieb && !$('scanner-start').disabled) $('scanner-status').textContent = 'Bereit für die nächste Arbeitskopie.';
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('ausstellungsdatum').focus();
 });
@@ -301,8 +310,47 @@ if ('serviceWorker' in navigator) {
 }
 
 // Scan (Version 2) ist noch in Arbeit und nur mit ?scan=1 in der Adresse sichtbar.
-if (new URLSearchParams(location.search).get('scan') === '1') {
+const scanAnsicht = new URLSearchParams(location.search).get('scan');
+const scannerBetrieb = scanAnsicht === 'scanner';
+if (scanAnsicht === '1' || scannerBetrieb) {
   $('scan-bereich').hidden = false;
-  richteScanEin(uebernehmeScan, leereFormular);
+  $('handy-aufnahme').hidden = scannerBetrieb;
+  $('scanner-aufnahme').hidden = !scannerBetrieb;
+  if (scannerBetrieb) {
+    $('scan-titel').textContent = 'Erste Prüfung vom Scan';
+    window.addEventListener('pagehide', () => {
+      scanZuruecksetzen();
+      leereFormular();
+      if (!$('scanner-ordner').disabled || !$('scanner-start').disabled) $('scanner-status').textContent = '';
+    });
+  }
+  richteScanEin({
+    scannerBetrieb,
+    nachScan: uebernehmeScan,
+    neuerScan() {
+      leereFormular();
+      scanModus = true;
+      for (const radio of formular.elements.dringlich) radio.checked = false;
+      scanHinweis('dringlich', 'Bitte das Kreuz auf dem Rezept ansehen und Ja oder Nein wählen.');
+    },
+    neuesDetail() {
+      ergebnisVerbergen();
+      $('icd').value = '';
+      $('scan-bestaetigt').checked = false;
+      $('scan-abgleich').hidden = false;
+      entferneScanHinweis(feldElement('icd'));
+    },
+    nachDetail(icd, quelle = 'Nahaufnahme') {
+      $('icd').value = icd.sicher ? icd.wert : '';
+      scanHinweis('icd', icd.sicher
+        ? `${quelle} gelesen. Alle Codes und Zusatzzeichen mit dem Rezept vergleichen.`
+        : `${quelle} nicht eindeutig. Bitte alle Codes und Zusatzzeichen vom Rezept eintragen.`);
+    },
+    sperreFormular(aktiv) {
+      formular.inert = aktiv;
+      $('neu').disabled = aktiv;
+      aktualisiereKnopf();
+    },
+  });
 }
 start();
