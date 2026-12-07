@@ -181,10 +181,9 @@ In der Scan-Testversion (`?scan=1`) das ganze Blatt flach und gut beleuchtet auf
 Am Praxis-PC kann „Scan als Bild öffnen“ auch eine lokale PNG- oder JPEG-Datei vom
 Drucker lesen. Die Erkennung läuft mit dem mitgelieferten Tesseract im Browser.
 
-Ein Foto genügt für alle automatischen Lesedurchgänge. Bei unklaren Feldern und
-verlässlich gefundener Formularlage liest die App geeignete Ausschnitte desselben
-Bilds mit einer zweiten Kontrastaufbereitung. Widersprüche bleiben zur Sichtprüfung.
-Direkt danach zeigt sie verfügbare Aussagen zu Frist und ICD. Eine zweite Aufnahme
+Ein Foto genügt für alle automatischen Lesedurchgänge. Unklare oder widersprüchlich
+gelesene Felder bleiben zur Sichtprüfung markiert. Aussagen zu Frist und Diagnose gibt
+es erst nach dem Abgleich mit „Werte stimmen – prüfen“. Eine zweite Aufnahme
 ist freiwillig, die markierten Angaben können auch vom Papier übernommen werden.
 
 Bei unklarem ICD zeigt die App den verwendeten Ausschnitt des ersten Fotos vergrößert.
@@ -199,7 +198,14 @@ Der Empfang kann die Codes eintragen oder alle Codezeilen desselben Rezepts
 aus der Nähe fotografieren. Die Nahaufnahme ändert nur den ICD-Vorschlag.
 Datum und Diagnosegruppe bleiben für dieses Rezept erhalten.
 
-Das Dringlichkeitskreuz auf dem Papier abgleichen und Ja oder Nein wählen.
+Am Praxis-PC gibt es mit `?scan=scanner` einen eigenen Weg für den Drucker-Scanner: Die
+App liest aus dem lokalen Ordner `RezeptCheck-Eingang` genau eine PNG-, JPEG- oder
+einseitige PDF-Datei (PDF über das mitgelieferte pdf.js) und **löscht sie vor der
+Texterkennung endgültig** aus dem Ordner. Dort also nur eine Arbeitskopie ablegen. Mit
+einem echten Praxis-Scanner ist das noch nicht erprobt.
+
+Das Dringlichkeitskreuz auf dem Papier abgleichen und Ja oder Nein wählen. Nach einem
+Scan ist bewusst nichts vorausgewählt.
 Bei unsicheren Feldern den Abgleich bestätigen. „Werte stimmen – prüfen“ startet
 die Prüfung von Frist und Diagnose. Die Scan-Auswertung misst die drei automatisch
 gelesenen Felder vor jeder Korrektur. Kennzahlen und Bildserien stehen in [STAND.md](STAND.md).

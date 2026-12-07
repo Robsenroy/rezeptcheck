@@ -1,35 +1,76 @@
 # Stand Scan (Version 2) – Messungen
 
-## 04.12.2026 – automatische Nachprüfung desselben Fotos
+## 07.12.2026 – Nachmessung nach Codex' Ausbau und Entscheidungen
 
-Einzelfoto-Messung mit 30 bereits verwendeten Entwicklungsfotos und dem Vergleichsdatum 03.12.2026. Der zusätzliche Lauf verarbeitet unklare Felder, wenn die Formularlage dafür ausreicht. Widersprüche bleiben zur Sichtprüfung. Eine Nahaufnahme per Kamera zählt separat.
+Codex hat vom 03. bis 06.12. die Nachprüfung am Handyfoto, den Praxis-Scanner und pdf.js
+eingebaut. Die Zahlen, die dazu am 03. und 04.12. hier standen (R2G 3/22 bzw. 3 → 4/22,
+Runde 1 1/8, „40 px mit Linien“ R2G 3 → 4), ließen sich nicht nachmessen und sind entfernt.
+Woher der Unterschied kommt, ist offen; Codex hat in einem Headless-Chrome gemessen.
 
-| Serie | Vollständig sicher und richtig vor / nach der Nachlesung | Weiter zum Abgleich | Vollständig sicher und falsch |
-|---|---:|---:|---:|
-| R2G | 3 → 4 von 22 | 18 | 0 |
-| Runde 1 | 1 → 1 von 8 | 7 | 0 |
-| Zusammen | 4 → 5 von 30 | 25 | 0 |
+Entscheidungen vom 07.12.2026:
 
-18 Fotos bekamen mindestens eine zusätzliche Lesung. Ein vollständiges ICD-Feld und ein Datum wurden dadurch zusätzlich richtig bestätigt. Es gab in diesen Serien kein als sicher eingestuftes falsches Einzelfeld. Gesamtzeit im lokalen Chrome-Test auf dem PC: Median 3,31 s, 90. Perzentil 5,35 s, Maximum 8,21 s. Die Laufzeit auf dem Praxishandy ist noch offen.
+- `js/icdPruefung.js` bleibt auf dem Stand vor Codex. Die Vergleichshelfer `formatiereIcd`
+  und `icdSchluessel` liegen jetzt in `js/scan/felder.js`.
+- Dringlich: Nach dem Scan ist nichts vorausgewählt, Ja oder Nein ist Pflicht. Das ersetzt
+  die Vorbelegung mit „Nein“ vom 29.11.
+- Keine Aussagen zu Frist oder Diagnose vor dem Abgleich: Die „Erste Prüfung vom Foto“ ist
+  entfernt. Das Ergebnis gibt es erst mit „Werte stimmen – prüfen“.
+- Die automatische Nachlesung (Sauvola-Schwellwert, 40 px, ohne Zeichenliste) läuft nicht
+  mehr in der App, sondern nur noch im Schattenleser.
+- Feste Regeln für Codex stehen in `AGENTS.md`.
 
-Für das Ein-Foto-Ziel die vollständige Erkennung von Datum, allen ICD-Codes mit Zusätzen und Gruppe gegen unabhängige Originale prüfen. Zusätzlich im Praxisvergleich je Rezept festhalten, ob eine Auskunft vom ersten Bild reichte, ein Mensch am Papier korrigierte oder wirklich ein zweites Foto aufgenommen wurde. Ein unklarer Wert allein misst keine Nachaufnahme. Teilhinweise zur Frist und der abschließende fachliche Befund sind eigene Ergebnisse.
+Bewertet wird je Rezeptfoto: Ausstellungsdatum, alle ICD-Codes mit †, *, !, Kennzeichen und
+Seite sowie die Diagnosegruppe. Ist ein Feld unsicher oder leer, zählt das Foto zum
+Nachsehen. Sind alle drei sicher und eines ist falsch, zählt es als falsch sicher. Fotos mit
+einem falschen, als sicher markierten Einzelfeld werden zusätzlich gezählt.
 
-## 03.12.2026 – vollständige Codes und Ziel für den Handyscan
+Messung im Desktop-Chromium (sichtbares Fenster, nicht headless). „Codex“ ist der Stand
+mit Nachlesung in der App (06.12.), „jetzt“ der Stand nach den Entscheidungen (07.12.).
 
-Die erste Aufnahme wird pro Rezeptfoto bewertet. Ausstellungsdatum, alle ICD-Codes mit zugehörigen Kennzeichen und Diagnosegruppe müssen vollständig stimmen. Sobald ein Feld unsicher oder leer ist, zählt das Foto zum Nachsehen. Werden alle drei Felder als sicher übernommen und mindestens eines ist falsch, zählt es als falsch sicher. Zusätzlich werden falsche, als sicher markierte Einzelfelder auch dann gezählt, wenn ein anderes Feld zum Nachsehen führt.
+| | R2G 153ea8e | R2G Codex | R2G jetzt | R1 153ea8e | R1 Codex | R1 jetzt |
+|---|---:|---:|---:|---:|---:|---:|
+| Komplett sicher + richtig | 5/22 | 5/22 | 5/22 | 2/8 | 2/8 | 2/8 |
+| Nachsehen | 17 | 17 | 17 | 6 | 6 | 6 |
+| Falsch sicher / falsches sicheres Einzelfeld | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Datum richtig / sicher richtig | 21 / 16 | 21 / 16 | 21 / 16 | 8 / 6 | 8 / 7 | 8 / 6 |
+| ICD richtig im Feld / sicher richtig | 16 / 5 | 13 / 5 | 12 / 5 | 7 / 4 | 4 / 4 | 4 / 4 |
+| Gruppe sicher richtig | 21 | 21 | 21 | 3 | 2 | 2 |
+| Beinahe-Unfälle ICD / Datum | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 
-| Entwicklungsserie | Sicher richtig | Nachsehen | Falsch sicher | Fotos mit falschem sicheren Einzelfeld |
+Runde 1 enthält 5 UI-Fotos, deren Gruppe der Scan absichtlich nicht liest. Der strengere
+ICD-Vergleich (ganze Codes samt Kennzeichen) lässt bei Widerspruch das Feld leer: weniger
+richtige Werte im Feld, aber kein Grün weniger. In Runde 1 kostet die Zählung nach
+Bildquelle ein Gruppen-Grün. Beides entspricht den Grundregeln.
+
+Schattenleser am 07.12. (`?schatten=1`; Nachbau gleich wie App 22/22 und 8/8):
+
+| | R2G | Runde 1 |
+|---|---|---|
+| Nachlesung ausgelöst ICD / Datum / Gruppe | 8 / 2 / 0 Fotos | 0 / 2 / 6 Fotos |
+| Nachlesung: neue Grüns | 0 | 1 (Datum) |
+| Nachlesung: verlorene Grüns, Beinahe-Unfälle, falsch sicher | 0 | 0 |
+| ICD 40 px mit Linien ohne Zeichenfilter statt 48 px | 3 (−2) | 2 (−2) |
+
+Die Nachlesung liest den ICD-Ausschnitt mit derselben Farbentfernung wie der 32-px-Leser;
+nach der Grundregel unten ist sie damit als eigene Stimme fraglich. Sie bleibt im
+Schattenleser, bis Originale zeigen, ob sie trägt. Der Leser „40 px mit Linien“ ist verworfen.
+
+### Ziel und ehrliche Messung
+
+| | Sicher richtig | Wiederholung angefordert | Nachsehen | Falsch sicher |
 |---|---:|---:|---:|---:|
-| R2G | 3/22 | 19/22 | 0/22 | 0/22 |
-| Runde 1 (einschließlich UI) | 1/8 | 7/8 | 0/8 | 0/8 |
-| Zusammen | 4/30 (13,3 %) | 26/30 (86,7 %) | 0/30 | 0/30 |
-| Ziel für neue Originale | ≥ 95 % | etwa 4 % | ≤ 1 % | separat beobachten |
+| Ziel je Rezept (große Stichprobe) | ≈ 95 % | ≈ 4 % | – | < 1 %, langfristig 0 |
+| Entwicklungsfotos jetzt (30) | 7 (23 %) | – | 23 (77 %) | 0 |
 
-Vergleich gegen die hinterlegten Sollwerte am 03.12.2026, ohne technische Lesefehler. Die frühere Auswertung verglich ICD-Grundcodes. Jetzt zählen auch Kennzeichen und Seitenangaben. Beim Gruppenfeld werden Wort und erster Buchstabe aus demselben Ausschnitt als eine Quelle gezählt. Dringlichkeit, die spätere Fachprüfung und von Hand bestätigte Werte laufen außerhalb dieser Fotoquoten.
-
-Ein weiterer ICD-Leseversuch erhielt die Feldlinien und las bei 40 px Schrifthöhe ohne Zeichenfilter. Als Ersatz für den zweiten Leser änderte sich die Zahl sicher richtiger vollständiger ICD-Felder in R2G von 3 auf 4 und in Runde 1 von 3 auf 1. Er bleibt nur in der lokalen Vergleichsauswertung (`?schatten=1`).
-
-Bei unklarem ICD ist eine zweite Nahaufnahme des vollständigen Felds möglich. Sie liefert einen Vorschlag zur Bestätigung und zählt als unterstützte Eingabe. Als Nächstes dieselben Originale mit dem Praxishandy und am Drucker aufnehmen, Sollwerte unabhängig am Papier erfassen und die Zeit bis zur Bestätigung messen. Entwicklungs- und Abnahmeoriginale getrennt halten. Für die spätere Abnahme auch Nachaufnahmen, manuelle Eingaben und falsche Freigaben separat erfassen.
+- Auf Entwicklungs- und Abnahmeserien gilt weiter: falsch sicher = 0. Die Grenze < 1 % ist
+  nur eine Obergrenze für große Stichproben.
+- „Bitte Foto oder Scan wiederholen“ erkennt die App noch nicht selbst; heute gibt es nur
+  „Bild zu klein“ und „Formularlage unsicher“. Im Zielbild gibt es kein „Nachsehen“ mehr.
+- Ohne Fehler in n Rezepten ist nur „unter etwa 3/n“ belegt. Für „< 1 %“ braucht die Abnahme
+  mindestens 300 Rezepte.
+- Gemessen wird auf dem Zielgerät, getrennt nach Handyfoto und Scanner, mit Sollwerten, die
+  unabhängig am Papier erfasst sind. Entwicklungs- und Abnahmeoriginale bleiben getrennt;
+  an Runde 3 wird nicht nachjustiert.
 
 ## Messungen vom 30.11.2026
 
@@ -59,13 +100,18 @@ Alle sind Kopien ohne roten Formulardruck. Die Abnahme folgt mit Runde 3 (Origin
 
 ## Werkzeuge
 
+- `tests/server.py`: lokaler Server nur auf 127.0.0.1; `--nur-app` liefert nur die App,
+  ohne Testdaten und Verzeichnislisten.
 - `tests/scan-auswertung.html` (nur lokal, liest `beispielrezepte/`):
   - ohne Parameter Runde 1, `?ordner=R2G` für R2G
   - Abschnitt „Messung je Leser“: Fälle, Widerspruchsmuster, Beinahe-Unfälle, Ergebnis ohne
     einen Leser, Obergrenzen (`window.__messung`, `window.__obergrenze`)
-  - `?schatten=1`: zusätzlich Schattenleser (`window.__schatten`), etwa doppelte Laufzeit
+  - `?schatten=1`: zusätzlich Schattenleser (`window.__schatten`), etwa doppelte Laufzeit;
+    enthält seit 07.12. auch die frühere Nachlesung für ICD, Datum und Gruppe
+  - Bilanz je Foto (`window.__scanBilanz`): sicher richtig, nachsehen, falsch sicher
 - `tests/scan-messung.js`: rechnet die Lesungen der App mit denselben Funktionen nach
   (Nachrechnung stimmte bei allen 30 Fotos).
+- `tests/scannereingang.mjs`: Node-Tests für den Scanner-Eingang mit nachgebautem Ordner.
 - `tests/schattenleser.js`: baut Durchgang 1, Formularlage und Drehung nach und liest
   zusätzliche Varianten. Kontrolle: Der Nachbau liest den 48-px-ICD-Ausschnitt genau wie die
   App (30/30 gleich).
@@ -121,8 +167,8 @@ neues Grün.
 
 ## Folgerung
 
-Mit den Kopien ist das Ziel von 80 % weit entfernt; der Engpass ist der ICD. Das Feintuning
-ruht, bis Originalrezepte vorliegen:
+Mit den Kopien ist das Ziel weit entfernt (früher 80 %, jetzt 95 %, siehe oben); der
+Engpass ist der ICD. Das Feintuning ruht, bis Originalrezepte vorliegen:
 
 - einige Originale als getrennte Entwicklungsfotos,
 - davon getrennt die Originale für Runde 3 (Abnahme, daran wird nicht nachjustiert).
